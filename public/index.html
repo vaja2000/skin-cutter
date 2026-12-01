@@ -116,18 +116,41 @@
         <option value="laptop">ლეპტოპი</option><option value="watch">საათი</option><option value="other">სხვა</option>
       </select>
 
-      <h2>ზომა (მმ)</h2>
+      <h2>ზურგის ზომა (მმ)</h2>
       <div class="row">
         <label>სიგანე <input type="number" id="ed-width" step="0.1" value="71.5"></label>
         <label>სიმაღლე <input type="number" id="ed-height" step="0.1" value="146.6"></label>
         <label>კუთხის რადიუსი <input type="number" id="ed-radius" step="0.1" value="10"></label>
       </div>
+      <label>კიდეებიდან დაშორება <input type="number" id="ed-margin" step="0.1" value="0"></label>
+      <p class="muted">სკინი ამდენით პატარა იქნება ყველა მხრიდან (მაგ. 0.3), რომ კიდეზე არ აიწიოს.</p>
 
-      <h2>ხვრელები <span class="muted">(ცენტრი ზედა მარცხენა კუთხიდან)</span></h2>
+      <h2>გვერდითი ზოლები (All Inclusive)</h2>
+      <label class="check"><input type="checkbox" id="ed-wrap"> ჩართვა</label>
+      <div id="wrap-fields" class="row">
+        <label>სისქე / ზოლის სიგანე <input type="number" id="ed-thick" step="0.1" value="8"></label>
+        <label>კუთხის დამატებითი ამოჭრა <input type="number" id="ed-relief" step="0.1" value="0"></label>
+        <div class="sides">
+          <label class="check"><input type="checkbox" id="ed-side-top" checked> ზედა</label>
+          <label class="check"><input type="checkbox" id="ed-side-bottom" checked> ქვედა</label>
+          <label class="check"><input type="checkbox" id="ed-side-left" checked> მარცხენა</label>
+          <label class="check"><input type="checkbox" id="ed-side-right" checked> მარჯვენა</label>
+        </div>
+      </div>
+
+      <h2>ხვრელები</h2>
+      <p class="muted">ზურგზე — ცენტრი მოწყობილობის ზედა მარცხენა კუთხიდან (X მარჯვნივ, Y ქვემოთ). გვერდზე — პოზიცია ამ გვერდის გასწვრივ (ზედა / მარცხენა კუთხიდან).</p>
       <div id="holes"></div>
       <div class="row">
         <button id="add-circle">+ წრე</button>
         <button id="add-rect">+ მართკუთხედი</button>
+        <button id="add-button">+ ღილაკი გვერდზე</button>
+      </div>
+
+      <h2>ხვრელების გადაწევა <span class="muted">(საცდელი ჭრის შემდეგ)</span></h2>
+      <div class="row">
+        <label>X (მარჯვნივ +) <input type="number" id="ed-dx" step="0.1" value="0"></label>
+        <label>Y (ქვემოთ +) <input type="number" id="ed-dy" step="0.1" value="0"></label>
       </div>
 
       <h2>შენიშვნა</h2>
@@ -142,7 +165,8 @@
     </aside>
     <div class="stage">
       <svg id="ed-preview" xmlns="http://www.w3.org/2000/svg"></svg>
-      <p class="muted">მოწყობილობა ნაჩვენებია უკანა მხრიდან, ისე როგორც მასზე სკინი დაეკვრება.</p>
+      <p id="ed-info" class="muted"></p>
+      <p class="muted">მოწყობილობა ნაჩვენებია უკანა მხრიდან, ისე როგორც მასზე სკინი დაეკვრება. წყვეტილი ხაზი — მოკეცვის ადგილი (არ იჭრება). ხვრელზე დაჭერა მის ველებს აჩვენებს.</p>
     </div>
   </section>
 

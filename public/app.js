@@ -1,4 +1,4 @@
-import { importSvg, importDxf, transform, mapShapes, bbox, placeShapes, buildJob, buildTemplate, cutLength } from "/geometry.js"
+import { importSvg, importDxf, transform, mapShapes, bbox, placeShapes, buildJob, buildTemplate, templateFoldLines, cutLength } from "/geometry.js"
 
 const $ = (id) => document.getElementById(id)
 const NS = "http://www.w3.org/2000/svg"
@@ -319,65 +319,134 @@ $("library").addEventListener("click", async (e) => {
 
 // ---------- editor ----------
 let holes = []
+let activeHole = -1
+
+const SIDE_LABEL = { back: "ზურგი", left: "მარცხენა გვერდი", right: "მარჯვენა გვერდი", top: "ზედა გვერდი", bottom: "ქვედა გვერდი" }
+const n = (v) => (Number.isFinite(+v) ? +v : 0)
+const field = (label, k, v) => `<label>${label} <input type="number" step="0.1" data-k="${k}" value="${v ?? 0}"></label>`
 
 const renderHoles = () => {
   $("holes").innerHTML = holes
-    .map(
-      (h, i) => `<div class="hole" data-i="${i}">
-        <b>${h.type === "circle" ? "წრე" : "მართკუთხ."}</b>
-        <label>X <input type="number" step="0.1" data-k="x" value="${h.x}"></label>
-        <label>Y <input type="number" step="0.1" data-k="y" value="${h.y}"></label>
-        <label>${h.type === "circle" ? "დიამეტრი" : "სიგანე"} <input type="number" step="0.1" data-k="w" value="${h.w}"></label>
-        ${h.type === "rect" ? `<label>სიმაღლე <input type="number" step="0.1" data-k="h" value="${h.h}"></label>
-        <label>რადიუსი <input type="number" step="0.1" data-k="r" value="${h.r}"></label>` : ""}
-        <button data-del="${i}" class="danger">×</button>
+    .map((h, i) => {
+      const side = h.side || "back"
+      const onSide = side !== "back"
+      const sideSelect = `<select data-k="side">${Object.entries(SIDE_LABEL)
+        .map(([v, l]) => `<option value="${v}" ${v === side ? "selected" : ""}>${l}</option>`)
+        .join("")}</select>`
+      const pos = onSide
+        ? field(side === "left" || side === "right" ? "პოზიცია ზემოდან" : "პოზიცია მარცხნიდან", "pos", h.pos)
+        : field("X", "x", h.x) + field("Y", "y", h.y)
+      const size =
+        h.type === "circle"
+          ? field("დიამეტრი", "w", h.w)
+          : field(onSide ? "სიგრძე" : "სიგანე", "w", h.w) + field(onSide ? "სიგანე" : "სიმაღლე", "h", h.h) + field("რადიუსი", "r", h.r)
+      return `<div class="hole ${i === activeHole ? "active" : ""}" data-i="${i}">
+        <b>${i + 1}. ${h.type === "circle" ? "წრე" : "მართკუთხედი"}</b>
+        ${sideSelect}${pos}${size}
+        <button data-copy="${i}" title="დუბლირება">⧉</button>
+        <button data-del="${i}" class="danger" title="წაშლა">×</button>
       </div>`
-    )
+    })
     .join("")
+}
+
+const setActive = (i) => {
+  activeHole = i
+  document.querySelectorAll("#holes .hole").forEach((row) => row.classList.toggle("active", +row.dataset.i === i))
+  drawEditor()
 }
 
 $("holes").addEventListener("input", (e) => {
   const row = e.target.closest(".hole")
-  if (!row || !e.target.dataset.k) return
-  holes[+row.dataset.i][e.target.dataset.k] = +e.target.value
+  const k = e.target.dataset.k
+  if (!row || !k) return
+  const h = holes[+row.dataset.i]
+  if (k === "side") {
+    h.side = e.target.value
+    if (h.side !== "back" && h.pos === undefined) h.pos = 30
+    renderHoles()
+  } else h[k] = n(e.target.value)
   drawEditor()
+})
+$("holes").addEventListener("focusin", (e) => {
+  const row = e.target.closest(".hole")
+  if (row && +row.dataset.i !== activeHole) setActive(+row.dataset.i)
 })
 $("holes").addEventListener("click", (e) => {
-  if (e.target.dataset.del === undefined) return
-  holes.splice(+e.target.dataset.del, 1)
+  if (e.target.dataset.del !== undefined) {
+    holes.splice(+e.target.dataset.del, 1)
+    activeHole = -1
+  } else if (e.target.dataset.copy !== undefined) {
+    const src = holes[+e.target.dataset.copy]
+    holes.push({ ...src, x: n(src.x) + 5, y: n(src.y) + 5, pos: src.pos === undefined ? undefined : n(src.pos) + 10 })
+    activeHole = holes.length - 1
+  } else return
   renderHoles()
   drawEditor()
 })
-$("add-circle").addEventListener("click", () => {
-  holes.push({ type: "circle", x: 15, y: 15, w: 10 })
+const addHole = (h) => {
+  holes.push(h)
+  activeHole = holes.length - 1
   renderHoles()
   drawEditor()
-})
-$("add-rect").addEventListener("click", () => {
-  holes.push({ type: "rect", x: 20, y: 20, w: 30, h: 30, r: 8 })
-  renderHoles()
-  drawEditor()
-})
-for (const id of ["ed-width", "ed-height", "ed-radius"]) $(id).addEventListener("input", () => drawEditor())
+}
+$("add-circle").addEventListener("click", () => addHole({ type: "circle", side: "back", x: 15, y: 15, w: 10 }))
+$("add-rect").addEventListener("click", () => addHole({ type: "rect", side: "back", x: 20, y: 20, w: 30, h: 30, r: 8 }))
+$("add-button").addEventListener("click", () => addHole({ type: "rect", side: "right", pos: 40, w: 20, h: 3, r: 1.5 }))
+
+const ED_INPUTS = ["ed-width", "ed-height", "ed-radius", "ed-margin", "ed-thick", "ed-relief", "ed-dx", "ed-dy"]
+for (const id of ED_INPUTS) $(id).addEventListener("input", () => drawEditor())
+for (const id of ["ed-wrap", "ed-side-top", "ed-side-bottom", "ed-side-left", "ed-side-right"]) $(id).addEventListener("change", () => drawEditor())
 
 const editorParams = () => ({
-  width: +$("ed-width").value,
-  height: +$("ed-height").value,
-  radius: +$("ed-radius").value,
+  width: n($("ed-width").value),
+  height: n($("ed-height").value),
+  radius: n($("ed-radius").value),
+  margin: n($("ed-margin").value),
+  wrap: {
+    enabled: $("ed-wrap").checked,
+    thickness: n($("ed-thick").value),
+    relief: n($("ed-relief").value),
+    top: $("ed-side-top").checked,
+    bottom: $("ed-side-bottom").checked,
+    left: $("ed-side-left").checked,
+    right: $("ed-side-right").checked,
+  },
+  shift: { dx: n($("ed-dx").value), dy: n($("ed-dy").value) },
   holes: holes.map((h) => ({ ...h })),
 })
 
 function drawEditor() {
   const svg = $("ed-preview")
   const p = editorParams()
+  $("wrap-fields").classList.toggle("off", !p.wrap.enabled)
   if (!(p.width > 0 && p.height > 0)) return
   const shapes = buildTemplate(p)
+  const b = bbox(shapes)
   const pad = 8
-  svg.setAttribute("viewBox", `${-pad} ${-pad} ${p.width + pad * 2} ${p.height + pad * 2}`)
+  svg.setAttribute("viewBox", `${b.minX - pad} ${b.minY - pad} ${b.w + pad * 2} ${b.h + pad * 2}`)
   svg.innerHTML = ""
   el("path", { d: pathD(shapes), class: "shape", "fill-rule": "evenodd" }, svg)
+  const fold = templateFoldLines(p)
+  if (fold.length) el("path", { d: pathD(fold), class: "fold" }, svg)
+  // clickable holes: shapes[1..] are the holes that were drawn, in the same order as `holes` (skipping empty ones)
+  let k = 1
+  holes.forEach((h, i) => {
+    if (n(h.w) <= 0 || (h.type !== "circle" && n(h.h) <= 0)) return
+    const s = shapes[k++]
+    if (!s) return
+    const node = el("path", { d: pathD([s]), class: i === activeHole ? "hole-active" : "hole-hit" }, svg)
+    node.addEventListener("click", () => {
+      setActive(i)
+      const row = document.querySelector(`#holes .hole[data-i="${i}"]`)
+      if (row) row.scrollIntoView({ block: "nearest", behavior: "smooth" })
+    })
+  })
   el("path", { d: "M-3 0H3M0 -3V3", class: "origin" }, svg)
+  $("ed-info").textContent = `სკინის ზომა ${fmt(b.w)} × ${fmt(b.h)} მმ · ${shapes.length - 1} ხვრელი · ჭრის სიგრძე ${fmt(cutLength(shapes) / 10)} სმ`
 }
+
+const DEFAULT_PARAMS = { width: 71.5, height: 146.6, radius: 10, margin: 0, wrap: { enabled: false, thickness: 8, relief: 0 }, shift: { dx: 0, dy: 0 }, holes: [] }
 
 const openEditor = (t) => {
   editingId = t ? t.id : null
@@ -385,11 +454,20 @@ const openEditor = (t) => {
   $("ed-model").value = t ? t.model : ""
   $("ed-kind").value = t ? t.kind : "phone"
   $("ed-notes").value = t ? t.notes || "" : ""
-  const p = t && t.params ? t.params : { width: 71.5, height: 146.6, radius: 10, holes: [] }
+  const p = { ...DEFAULT_PARAMS, ...(t && t.params ? t.params : {}) }
+  const wrap = { ...DEFAULT_PARAMS.wrap, ...(p.wrap || {}) }
   $("ed-width").value = p.width
   $("ed-height").value = p.height
   $("ed-radius").value = p.radius
-  holes = (p.holes || []).map((h) => ({ ...h }))
+  $("ed-margin").value = p.margin
+  $("ed-wrap").checked = !!wrap.enabled
+  $("ed-thick").value = wrap.thickness
+  $("ed-relief").value = wrap.relief
+  for (const side of ["top", "bottom", "left", "right"]) $(`ed-side-${side}`).checked = wrap[side] !== false
+  $("ed-dx").value = (p.shift && p.shift.dx) || 0
+  $("ed-dy").value = (p.shift && p.shift.dy) || 0
+  holes = (p.holes || []).map((h) => ({ side: "back", ...h }))
+  activeHole = -1
   renderHoles()
   drawEditor()
   say($("ed-message"), "")

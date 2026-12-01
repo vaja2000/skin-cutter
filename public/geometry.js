@@ -367,19 +367,88 @@ const roundedRect = (x, y, w, h, r) => {
   ]
 }
 
-// params: { width, height, radius, holes: [{ type: "circle"|"rect", x, y, w, h, r }] }
-// hole x / y = centre, measured from the top-left corner of the device
+const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d)
+
+// Back outline (rounded rectangle) with optional side flaps for "all inclusive" skins.
+// Flaps run along the straight part of each edge; the rounded corners stay as relief
+// so the flaps can fold around the sides. All coordinates in mm, clockwise from the top-left.
+const outline = (p) => {
+  const m = num(p.margin)
+  const W = num(p.width) - 2 * m
+  const H = num(p.height) - 2 * m
+  const r = Math.max(0, Math.min(num(p.radius) - m, W / 2, H / 2))
+  const wrap = p.wrap && p.wrap.enabled ? p.wrap : null
+  const t = wrap ? num(wrap.thickness) : 0
+  const e = wrap ? num(wrap.relief) : 0
+  const x0 = m
+  const y0 = m
+  const q = Math.PI / 2
+  const on = (side) => wrap && t > 0 && wrap[side] !== false
+  const pts = []
+  const arc = (cx, cy, a0) => (r > 0 ? pts.push(...arcPoints(cx, cy, r, a0, q)) : pts.push([cx, cy]))
+  // flap ends; never closer than the corner arc
+  const a = r + e
+  if (on("top")) pts.push([x0 + a, y0], [x0 + a, y0 - t], [x0 + W - a, y0 - t], [x0 + W - a, y0])
+  arc(x0 + W - r, y0 + r, -q)
+  if (on("right")) pts.push([x0 + W, y0 + a], [x0 + W + t, y0 + a], [x0 + W + t, y0 + H - a], [x0 + W, y0 + H - a])
+  arc(x0 + W - r, y0 + H - r, 0)
+  if (on("bottom")) pts.push([x0 + W - a, y0 + H], [x0 + W - a, y0 + H + t], [x0 + a, y0 + H + t], [x0 + a, y0 + H])
+  arc(x0 + r, y0 + H - r, q)
+  if (on("left")) pts.push([x0, y0 + H - a], [x0 - t, y0 + H - a], [x0 - t, y0 + a], [x0, y0 + a])
+  arc(x0 + r, y0 + r, 2 * q)
+  // drop consecutive duplicates
+  return pts.filter((pt, i) => !i || dist(pt, pts[i - 1]) > 1e-6)
+}
+
+// Hole centre: back holes use x / y from the device's top-left corner (+ the global shift);
+// side holes (on a flap) use the position along that side, centred across the flap.
+const holeShape = (h, p) => {
+  const m = num(p.margin)
+  const t = p.wrap && p.wrap.enabled ? num(p.wrap.thickness) : 0
+  const side = h.side || "back"
+  let cx = num(h.x)
+  let cy = num(h.y)
+  let w = num(h.w)
+  let hh = num(h.h)
+  if (side === "back") {
+    cx += num(p.shift && p.shift.dx)
+    cy += num(p.shift && p.shift.dy)
+  } else {
+    const pos = num(h.pos)
+    const W = num(p.width)
+    const H = num(p.height)
+    if (side === "left") [cx, cy] = [m - t / 2, pos]
+    if (side === "right") [cx, cy] = [W - m + t / 2, pos]
+    if (side === "top") [cx, cy] = [pos, m - t / 2]
+    if (side === "bottom") [cx, cy] = [pos, H - m + t / 2]
+    // w = length along the side, h = width across the flap
+    if (side === "left" || side === "right") [w, hh] = [hh, w]
+  }
+  if (h.type === "circle") return arcPoints(cx, cy, w / 2, 0, Math.PI * 2).slice(0, -1)
+  return roundedRect(cx - w / 2, cy - hh / 2, w, hh, Math.min(num(h.r), w / 2, hh / 2))
+}
+
+// params: {
+//   width, height, radius,              device back, mm
+//   margin,                             skin smaller than the device on every edge, mm
+//   wrap: { enabled, thickness, relief, top, right, bottom, left },
+//   shift: { dx, dy },                  moves all back holes (fit correction after a test cut)
+//   holes: [{ type: "circle"|"rect", side: "back"|"left"|"right"|"top"|"bottom", x, y, pos, w, h, r }]
+// }
 export const buildTemplate = (params) => {
-  const shapes = [{ points: roundedRect(0, 0, +params.width, +params.height, +params.radius || 0), closed: true }]
+  const shapes = [{ points: outline(params), closed: true }]
   for (const h of params.holes || []) {
-    if (h.type === "circle") {
-      const pts = arcPoints(+h.x, +h.y, (+h.w || 0) / 2, 0, Math.PI * 2)
-      shapes.push({ points: pts.slice(0, -1), closed: true })
-    } else {
-      shapes.push({ points: roundedRect(+h.x - h.w / 2, +h.y - h.h / 2, +h.w, +h.h, +h.r || 0), closed: true })
-    }
+    if (num(h.w) <= 0 || (h.type !== "circle" && num(h.h) <= 0)) continue
+    shapes.push({ points: holeShape(h, params), closed: true })
   }
   return shapes.map((s) => ({ ...s, points: simplifyClosed(s.points) }))
+}
+
+// preview only (not cut): where the flaps fold, i.e. the back outline
+export const templateFoldLines = (params) => {
+  if (!(params.wrap && params.wrap.enabled && num(params.wrap.thickness) > 0)) return []
+  const m = num(params.margin)
+  return [{ points: roundedRect(m, m, num(params.width) - 2 * m, num(params.height) - 2 * m, Math.max(0, num(params.radius) - m)), closed: true }]
 }
 
 // ---------- cutter job ----------

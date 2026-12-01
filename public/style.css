@@ -54,3 +54,10 @@ button.link { border: 0; color: var(--brand); padding: 7px 0; background: none; 
 .hole { display: flex; gap: 6px; align-items: flex-end; flex-wrap: wrap; padding: 8px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; }
 .hole label { width: 70px; }
 .hole b { width: 100%; font-size: 12px; }
+.hole select { width: auto; }
+.hole.active { border-color: var(--brand); box-shadow: 0 0 0 2px rgba(105, 0, 255, .15); }
+.sides { display: flex; gap: 10px; flex-wrap: wrap; width: 100%; }
+.fold { fill: none; stroke: #999; stroke-dasharray: 4 3; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.hole-hit { fill: transparent; stroke: none; cursor: pointer; }
+.hole-active { fill: rgba(105, 0, 255, .25); stroke: var(--brand); stroke-width: 2; vector-effect: non-scaling-stroke; }
+#wrap-fields.off { opacity: .45; pointer-events: none; }
