@@ -12,8 +12,9 @@
   ახალი ვერსიისთვის `package.json`-ში `version` გაზარდე და ინსტალატორი თავიდან ააწყე (ძველზე დაყენდება, თარგები რჩება).
 - **ავტომატური განახლება** (დაყენებულ აპზე): ჩართვისას და ყოველ 4 საათში ამოწმებს GitHub Releases-ს
   (`vaja2000/skin-cutter`, საჯარო რეპო), ახალ ვერსიას თავად ჩამოტვირთავს და გადატვირთვას შემოგთავაზებს.
-  ახალი ვერსიის გამოშვება: `package.json`-ში `version` +1 → `npm run release` (სჭირდება `GH_TOKEN` გარემოს ცვლადი —
-  fine-grained token, ამ რეპოზე „Contents: Read and write“). ჟურნალი: `%APPDATA%\Skin Cutter\updates.log`.
+  ახალი ვერსიის გამოშვება: `package.json`-ში `version` +1 → commit → `powershell -File release.ps1`
+  (თეგი + push + `npm run release`; სჭირდება მომხმარებლის გარემოს ცვლადი `GH_TOKEN` — fine-grained token,
+  ამ რეპოზე „Contents: Read and write“; ვადა ამოიწურება — ახალი `setx GH_TOKEN ...`). ჟურნალი: `%APPDATA%\Skin Cutter\updates.log`.
   სერვერზე გადატანისას `package.json` → `build.publish` შეიცვლება `generic` provider-ით (URL), და ეს ერთი ვერსია ჯერ GitHub-ით უნდა გავიდეს.
 - თარგები და პარამეტრები: `%APPDATA%\Skin Cutter` (ბიბლიოთეკაში „ექსპორტი“ / „იმპორტი“ — კომპიუტერებს შორის გადასატანად).
 - ბრაუზერის ვერსია (ძველი): `npm run web` → http://localhost:4545, მონაცემები `data/`-ში.
