@@ -35,10 +35,13 @@ public static class SkyCut{
   if(h==(IntPtr)(-1))throw new Exception("open_failed:"+Marshal.GetLastWin32Error());
   try{
    int sent=0;
+   // same pacing as the manufacturer's software: 200-byte packets about every 20 ms;
+   // one large write makes the B158 beep and drop the job
    while(sent<data.Length){
-    int n=Math.Min(4096,data.Length-sent);var chunk=new byte[n];Array.Copy(data,sent,chunk,0,n);
+    int n=Math.Min(200,data.Length-sent);var chunk=new byte[n];Array.Copy(data,sent,chunk,0,n);
     int w;if(!WriteFile(h,chunk,n,out w,IntPtr.Zero))throw new Exception("write_failed:"+Marshal.GetLastWin32Error());
     sent+=w;
+    if(sent<data.Length)System.Threading.Thread.Sleep(20);
    }
    return sent;
   }finally{CloseHandle(h);}

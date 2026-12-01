@@ -111,11 +111,13 @@ export const importSvg = (text) => {
   try {
     const vb = root.viewBox && root.viewBox.baseVal && root.viewBox.baseVal.width ? root.viewBox.baseVal : null
     const wMm = lengthMm(src.getAttribute("width"))
-    let mmPerUnit = 25.4 / 96
+    // Illustrator / CorelDRAW write unit-less SVGs in points (1/72 in); browsers and Inkscape use 1/96 in
+    const pointsBased = /Adobe Illustrator|CorelDRAW/i.test(text)
+    let mmPerUnit = pointsBased ? 25.4 / 72 : 25.4 / 96
     if (vb && wMm) mmPerUnit = wMm / vb.width
     else if (!vb && wMm) {
       const m = String(src.getAttribute("width")).match(/(mm|cm|in|pt|pc|px)$/)
-      mmPerUnit = UNIT_MM[m ? m[1] : ""]
+      mmPerUnit = m ? UNIT_MM[m[1]] : pointsBased ? 25.4 / 72 : UNIT_MM[""]
     }
 
     const rootInv = root.getScreenCTM().inverse()
