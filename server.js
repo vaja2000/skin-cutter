@@ -1,0 +1,244 @@
+// Skin Cutter: local server for the IDskin B158 cutter.
+// Runs only on this laptop (127.0.0.1). Node built-ins only, no npm packages.
+const http = require("http")
+const fs = require("fs")
+const path = require("path")
+const os = require("os")
+const crypto = require("crypto")
+const { execFile } = require("child_process")
+
+const PORT = Number(process.env.PORT ?? 4545)
+const ROOT = __dirname
+const PUBLIC = path.join(ROOT, "public")
+// the desktop app passes its user-data folder; plain `node server.js` keeps data next to the code
+const DATA = process.env.SKIN_CUTTER_DATA || path.join(ROOT, "data")
+const TEMPLATES = path.join(DATA, "templates")
+const SETTINGS = path.join(DATA, "settings.json")
+// PowerShell cannot read inside app.asar, so lib/ is unpacked next to it in the installed app
+const SEND_PS1 = path.join(ROOT, "lib", "send.ps1").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
+
+const DEFAULT_SETTINGS = {
+  unitsPerMm: 40, // confirmed 2026-12-01: 300 units = 7.5 mm
+  swapAxes: false, // machine X = distance left of origin, Y = distance back from the front edge
+  invertX: false,
+  invertY: false,
+  overcutMm: 0.5, // like Daqin "Close Compensate 5" (0.1 mm units)
+  paperWidthMm: 80,
+  paperHeightMm: 160,
+}
+
+fs.mkdirSync(TEMPLATES, { recursive: true })
+
+const readJson = (file, fallback) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"))
+  } catch {
+    return fallback
+  }
+}
+
+const getSettings = () => ({ ...DEFAULT_SETTINGS, ...readJson(SETTINGS, {}) })
+
+const runSend = (args) =>
+  new Promise((resolve, reject) => {
+    execFile(
+      "powershell.exe",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", SEND_PS1, ...args],
+      { windowsHide: true, timeout: 120000 },
+      (err, stdout, stderr) => {
+        if (err) return reject(new Error((stderr || err.message).trim()))
+        resolve(stdout.trim())
+      }
+    )
+  })
+
+// The job is plain ASCII: IN U x,y D x,y ... U0,0 @;
+const JOB_PATTERN = /^[IN UD0-9,@;\-]+$/
+
+let sending = false
+let statusCache = { at: 0, value: null }
+
+const send = (res, code, body, type = "application/json; charset=utf-8") => {
+  res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store" })
+  res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body))
+}
+
+const readBody = (req) =>
+  new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    req.on("data", (c) => {
+      size += c.length
+      if (size > 20 * 1024 * 1024) {
+        reject(new Error("too_large"))
+        req.destroy()
+        return
+      }
+      chunks.push(c)
+    })
+    req.on("end", () => {
+      try {
+        resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {})
+      } catch {
+        reject(new Error("bad_json"))
+      }
+    })
+    req.on("error", reject)
+  })
+
+const safeId = (id) => /^[a-z0-9-]{1,64}$/.test(id || "")
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+}
+
+const api = async (req, res, url) => {
+  const p = url.pathname
+
+  if (p === "/api/status" && req.method === "GET") {
+    if (Date.now() - statusCache.at > 3000) {
+      try {
+        statusCache = { at: Date.now(), value: (await runSend(["-Status"])) === "found" }
+      } catch {
+        statusCache = { at: Date.now(), value: false }
+      }
+    }
+    return send(res, 200, { connected: statusCache.value, busy: sending })
+  }
+
+  if (p === "/api/version" && req.method === "GET") {
+    return send(res, 200, { version: readJson(path.join(ROOT, "package.json"), {}).version || "" })
+  }
+
+  if (p === "/api/settings") {
+    if (req.method === "GET") return send(res, 200, getSettings())
+    if (req.method === "POST") {
+      const body = await readBody(req)
+      const next = { ...getSettings() }
+      for (const key of Object.keys(DEFAULT_SETTINGS)) {
+        if (!(key in body)) continue
+        const def = DEFAULT_SETTINGS[key]
+        if (typeof def === "boolean") next[key] = Boolean(body[key])
+        else {
+          const n = Number(body[key])
+          if (Number.isFinite(n) && n >= 0 && n < 10000) next[key] = n
+        }
+      }
+      fs.writeFileSync(SETTINGS, JSON.stringify(next, null, 2))
+      return send(res, 200, next)
+    }
+  }
+
+  if (p === "/api/cut" && req.method === "POST") {
+    const { job } = await readBody(req)
+    if (typeof job !== "string" || !JOB_PATTERN.test(job) || !job.startsWith("IN ") || !job.endsWith("@;")) {
+      return send(res, 400, { error: "bad_job" })
+    }
+    if (sending) return send(res, 409, { error: "busy" })
+    sending = true
+    const tmp = path.join(os.tmpdir(), `skin-cutter-${crypto.randomUUID()}.txt`)
+    try {
+      fs.writeFileSync(tmp, job, "ascii")
+      const out = await runSend(["-Path", tmp])
+      return send(res, 200, { ok: true, result: out, bytes: job.length })
+    } catch (e) {
+      const msg = String(e.message)
+      return send(res, 500, { error: msg.includes("cutter_not_found") ? "not_connected" : "send_failed", detail: msg })
+    } finally {
+      sending = false
+      fs.rm(tmp, () => {})
+    }
+  }
+
+  if (p === "/api/templates" && req.method === "GET") {
+    const list = fs
+      .readdirSync(TEMPLATES)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => readJson(path.join(TEMPLATES, f), null))
+      .filter(Boolean)
+      .sort((a, b) => `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`))
+    return send(res, 200, list)
+  }
+
+  if (p === "/api/templates" && req.method === "POST") {
+    const t = await readBody(req)
+    if (!t.brand || !t.model || !Array.isArray(t.shapes) || !t.shapes.length) {
+      return send(res, 400, { error: "brand_model_shapes_required" })
+    }
+    const id = safeId(t.id) ? t.id : crypto.randomUUID()
+    const record = {
+      id,
+      brand: String(t.brand).slice(0, 60),
+      model: String(t.model).slice(0, 120),
+      kind: ["phone", "tablet", "laptop", "watch", "other"].includes(t.kind) ? t.kind : "other",
+      notes: String(t.notes || "").slice(0, 1000),
+      params: t.params && typeof t.params === "object" ? t.params : null,
+      shapes: t.shapes,
+      updatedAt: new Date().toISOString(),
+    }
+    fs.writeFileSync(path.join(TEMPLATES, `${id}.json`), JSON.stringify(record))
+    return send(res, 200, record)
+  }
+
+  // import a library exported from another computer: same id = overwrite
+  if (p === "/api/templates/import" && req.method === "POST") {
+    const { templates } = await readBody(req)
+    if (!Array.isArray(templates)) return send(res, 400, { error: "bad_file" })
+    let count = 0
+    for (const t of templates) {
+      if (!t || !safeId(t.id) || !t.brand || !t.model || !Array.isArray(t.shapes) || !t.shapes.length) continue
+      const record = {
+        id: t.id,
+        brand: String(t.brand).slice(0, 60),
+        model: String(t.model).slice(0, 120),
+        kind: ["phone", "tablet", "laptop", "watch", "other"].includes(t.kind) ? t.kind : "other",
+        notes: String(t.notes || "").slice(0, 1000),
+        params: t.params && typeof t.params === "object" ? t.params : null,
+        shapes: t.shapes,
+        updatedAt: t.updatedAt || new Date().toISOString(),
+      }
+      fs.writeFileSync(path.join(TEMPLATES, `${t.id}.json`), JSON.stringify(record))
+      count++
+    }
+    return send(res, 200, { imported: count })
+  }
+
+  const m = p.match(/^\/api\/templates\/([a-z0-9-]+)$/)
+  if (m && req.method === "DELETE") {
+    if (!safeId(m[1])) return send(res, 400, { error: "bad_id" })
+    fs.rmSync(path.join(TEMPLATES, `${m[1]}.json`), { force: true })
+    return send(res, 200, { ok: true })
+  }
+
+  return send(res, 404, { error: "not_found" })
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`)
+  try {
+    if (url.pathname.startsWith("/api/")) return await api(req, res, url)
+    const rel = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname).replace(/^\/+/, "")
+    const file = path.normalize(path.join(PUBLIC, rel))
+    if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      return send(res, 404, "Not found", "text/plain; charset=utf-8")
+    }
+    return send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] || "application/octet-stream")
+  } catch (e) {
+    return send(res, 500, { error: String(e.message || e) })
+  }
+})
+
+// resolves with the port actually used (PORT=0 picks a free one)
+module.exports = new Promise((resolve, reject) => {
+  server.once("error", reject)
+  server.listen(PORT, "127.0.0.1", () => {
+    const port = server.address().port
+    console.log(`Skin Cutter: http://localhost:${port}`)
+    resolve(port)
+  })
+})

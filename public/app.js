@@ -1,0 +1,473 @@
+import { importSvg, importDxf, transform, mapShapes, bbox, placeShapes, buildJob, buildTemplate, cutLength } from "/geometry.js"
+
+const $ = (id) => document.getElementById(id)
+const NS = "http://www.w3.org/2000/svg"
+const KIND = { phone: "ტელეფონი", tablet: "პლანშეტი", laptop: "ლეპტოპი", watch: "საათი", other: "სხვა" }
+const ERR = {
+  not_connected: "აპარატი არ არის მიერთებული ან ჩართული.",
+  busy: "აპარატი ჯერ წინა ჭრას ასრულებს.",
+  bad_job: "ჭრის მონაცემები არასწორია.",
+  send_failed: "აპარატზე გაგზავნა ვერ მოხერხდა.",
+  svg_invalid: "SVG ფაილი ვერ წავიკითხე.",
+  svg_empty: "SVG-ში კონტური ვერ ვიპოვე.",
+  dxf_empty: "DXF-ში კონტური ვერ ვიპოვე.",
+}
+
+let settings = {}
+let source = null // { name, shapes } at original size
+let library = []
+let editingId = null
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
+const fmt = (n) => (Math.round(n * 10) / 10).toString()
+
+const say = (el, text, kind = "") => {
+  el.textContent = text
+  el.className = `message ${kind}`
+}
+
+const api = async (url, opts = {}) => {
+  const res = await fetch(url, {
+    ...opts,
+    headers: opts.body ? { "Content-Type": "application/json" } : undefined,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || "error")
+  return data
+}
+
+// ---------- tabs ----------
+document.querySelectorAll("nav button").forEach((b) =>
+  b.addEventListener("click", () => showTab(b.dataset.tab))
+)
+const showTab = (name) => {
+  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("active", x.dataset.tab === name))
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x.id === `tab-${name}`))
+  if (name === "library") loadLibrary()
+  if (name === "editor") drawEditor()
+}
+
+// ---------- status ----------
+const pollStatus = async () => {
+  const el = $("status")
+  try {
+    const s = await api("/api/status")
+    el.textContent = s.busy ? "ჭრის…" : s.connected ? "აპარატი მიერთებულია" : "აპარატი არ ჩანს"
+    el.className = `pill ${s.connected ? "ok" : "bad"}`
+  } catch {
+    el.textContent = "სერვერი გამორთულია"
+    el.className = "pill bad"
+  }
+}
+setInterval(pollStatus, 4000)
+pollStatus()
+
+// ---------- drawing ----------
+const pathD = (shapes, fx = (p) => p) =>
+  shapes
+    .map((s) => s.points.map((p, i) => `${i ? "L" : "M"}${fx(p).map((v) => v.toFixed(2)).join(" ")}`).join("") + (s.closed ? "Z" : ""))
+    .join("")
+
+const el = (tag, attrs, parent) => {
+  const e = document.createElementNS(NS, tag)
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v)
+  if (parent) parent.appendChild(e)
+  return e
+}
+
+// ---------- cut tab ----------
+const currentShapes = () => {
+  if (!source) return null
+  const base = transform(source.shapes, { rotate: +$("rotate").value, mirror: $("mirror").checked })
+  const b = bbox(base)
+  const w = +$("width").value || b.w
+  const h = +$("height").value || b.h
+  return mapShapes(base, ([x, y]) => [x * (b.w ? w / b.w : 1), y * (b.h ? h / b.h : 1)])
+}
+
+const baseSize = () => bbox(transform(source.shapes, { rotate: +$("rotate").value, mirror: $("mirror").checked }))
+
+const setOriginalSize = () => {
+  if (!source) return
+  const b = baseSize()
+  $("width").value = fmt(b.w)
+  $("height").value = fmt(b.h)
+  drawCut()
+}
+
+const loadShapes = (name, shapes, info = "") => {
+  source = { name, shapes }
+  $("rotate").value = "0"
+  $("mirror").checked = false
+  const b = bbox(shapes)
+  $("file-info").textContent = `${name} — ${shapes.length} კონტური, ${fmt(b.w)} × ${fmt(b.h)} მმ${info}`
+  setOriginalSize()
+}
+
+$("file").addEventListener("change", async (e) => {
+  const f = e.target.files[0]
+  if (!f) return
+  const msg = $("message")
+  try {
+    const text = await f.text()
+    const r = f.name.toLowerCase().endsWith(".dxf") ? importDxf(text) : importSvg(text)
+    loadShapes(f.name, r.shapes, r.skipped.length ? ` (გამოტოვდა: ${r.skipped.join(", ")})` : "")
+    const [brand, ...rest] = f.name.replace(/\.(svg|dxf)$/i, "").split(/[\s_-]+/)
+    if (!$("save-brand").value) $("save-brand").value = brand || ""
+    if (!$("save-model").value) $("save-model").value = rest.join(" ")
+    say(msg, "")
+  } catch (err) {
+    say(msg, ERR[err.message] || `ფაილი ვერ გაიხსნა: ${err.message}`, "error")
+  }
+  e.target.value = ""
+})
+
+$("width").addEventListener("input", () => {
+  if (source && $("lock").checked) {
+    const b = baseSize()
+    $("height").value = fmt((+$("width").value * b.h) / b.w)
+  }
+  drawCut()
+})
+$("height").addEventListener("input", () => {
+  if (source && $("lock").checked) {
+    const b = baseSize()
+    $("width").value = fmt((+$("height").value * b.w) / b.h)
+  }
+  drawCut()
+})
+$("original").addEventListener("click", setOriginalSize)
+$("rotate").addEventListener("change", setOriginalSize)
+$("mirror").addEventListener("change", drawCut)
+for (const id of ["offx", "offy", "paperw", "paperh"]) $(id).addEventListener("input", drawCut)
+for (const id of ["paperw", "paperh"])
+  $(id).addEventListener("change", () =>
+    api("/api/settings", { method: "POST", body: { paperWidthMm: +$("paperw").value, paperHeightMm: +$("paperh").value } }).then((s) => (settings = s))
+  )
+
+function placedShapes() {
+  const shapes = currentShapes()
+  return shapes ? placeShapes(shapes, +$("offx").value || 0, +$("offy").value || 0) : null
+}
+
+function drawCut() {
+  const svg = $("preview")
+  svg.innerHTML = ""
+  const pw = +$("paperw").value || 80
+  const ph = +$("paperh").value || 160
+  const placed = placedShapes()
+  const pb = placed ? bbox(placed) : { maxX: 0, maxY: 0 }
+  const vw = Math.max(pw, pb.maxX) + 20
+  const vh = Math.max(ph, pb.maxY) + 20
+  svg.setAttribute("viewBox", `${-vw + 10} ${-vh + 10} ${vw} ${vh}`)
+  el("rect", { x: -pw, y: -ph, width: pw, height: ph, class: "paper" }, svg)
+  el("line", { x1: -vw, y1: 0, x2: 10, y2: 0, class: "front" }, svg)
+  const t = el("text", { x: -pw / 2, y: 7, class: "label", "text-anchor": "middle" }, svg)
+  t.textContent = "წინა მხარე"
+  el("path", { d: "M-4 0H4M0 -4V4", class: "origin" }, svg)
+  if (!placed) {
+    $("preview-info").textContent = "გახსენი SVG / DXF ფაილი ან თარგი ბიბლიოთეკიდან."
+    return
+  }
+  el("path", { d: pathD(placed, ([a, b]) => [-a, -b]), class: "shape" }, svg)
+  const fits = pb.maxX <= pw && pb.maxY <= ph
+  $("preview-info").innerHTML =
+    `ზომა ${fmt(pb.maxX - pb.minX)} × ${fmt(pb.maxY - pb.minY)} მმ · ჭრის სიგრძე ${fmt(cutLength(placed) / 10)} სმ` +
+    (fits ? "" : ` · <b class="warn">ფურცელზე არ ეტევა</b>`)
+}
+
+const sendJob = async (placed, label) => {
+  const msg = $("message")
+  try {
+    say(msg, `${label}: იგზავნება…`)
+    const r = await api("/api/cut", { method: "POST", body: { job: buildJob(placed, settings) } })
+    say(msg, `${label}: გაიგზავნა (${r.bytes} ბაიტი).`, "ok")
+  } catch (err) {
+    say(msg, `${label}: ${ERR[err.message] || err.message}`, "error")
+  }
+  pollStatus()
+}
+
+$("cut").addEventListener("click", () => {
+  const placed = placedShapes()
+  if (!placed) return say($("message"), "ჯერ გახსენი ფაილი ან თარგი.", "error")
+  const b = bbox(placed)
+  const fits = b.maxX <= +$("paperw").value && b.maxY <= +$("paperh").value
+  const text = `ჭრა: ${fmt(b.maxX - b.minX)} × ${fmt(b.maxY - b.minY)} მმ.` + (fits ? "" : "\n\nყურადღება: ფიგურა ფურცელზე არ ეტევა!") + "\n\nდანა ჩაეშვება. გავაგრძელო?"
+  if (confirm(text)) sendJob(placed, "ჭრა")
+})
+
+const square = (a, b, size) => [{ points: [[a, b], [a + size, b], [a + size, b + size], [a, b + size]], closed: true }]
+
+$("test").addEventListener("click", () => {
+  const a = +$("offx").value || 0
+  const b = +$("offy").value || 0
+  if (confirm(`საცდელი კვადრატი 10×10 მმ, ლაზერის ჯვრიდან ${a} მმ მარცხნივ და ${b} მმ წინიდან. გავგზავნო?`))
+    sendJob(square(a, b, 10), "საცდელი ჭრა")
+})
+
+$("feed").addEventListener("click", async () => {
+  const msg = $("message")
+  try {
+    await api("/api/cut", { method: "POST", body: { job: "IN U0,0 @;" } })
+    say(msg, "ფურცლის გამოგდება გაიგზავნა.", "ok")
+  } catch (err) {
+    say(msg, ERR[err.message] || err.message, "error")
+  }
+})
+
+$("save").addEventListener("click", async () => {
+  const msg = $("message")
+  const shapes = currentShapes()
+  if (!shapes) return say(msg, "ჯერ გახსენი ფაილი.", "error")
+  const brand = $("save-brand").value.trim()
+  const model = $("save-model").value.trim()
+  if (!brand || !model) return say(msg, "შეიყვანე ბრენდი და მოდელი.", "error")
+  try {
+    await api("/api/templates", { method: "POST", body: { brand, model, kind: $("save-kind").value, shapes } })
+    say(msg, `შენახულია: ${brand} ${model}`, "ok")
+  } catch (err) {
+    say(msg, `შენახვა ვერ მოხერხდა: ${err.message}`, "error")
+  }
+})
+
+// ---------- library ----------
+const thumb = (shapes) => {
+  const b = bbox(shapes)
+  const pad = Math.max(b.w, b.h) * 0.05 + 1
+  return `<svg viewBox="${b.minX - pad} ${b.minY - pad} ${b.w + pad * 2} ${b.h + pad * 2}"><path d="${pathD(shapes)}" class="shape" fill-rule="evenodd"/></svg>`
+}
+
+const loadLibrary = async () => {
+  try {
+    library = await api("/api/templates")
+  } catch {
+    library = []
+  }
+  renderLibrary()
+}
+
+const renderLibrary = () => {
+  const q = $("search").value.trim().toLowerCase()
+  const kind = $("filter-kind").value
+  const items = library.filter((t) => (!kind || t.kind === kind) && `${t.brand} ${t.model}`.toLowerCase().includes(q))
+  $("library").innerHTML = items.length
+    ? items
+        .map((t) => {
+          const b = bbox(t.shapes)
+          return `<div class="card">
+            ${thumb(t.shapes)}
+            <div><b>${esc(t.brand)} ${esc(t.model)}</b><br><span class="muted">${KIND[t.kind] || ""} · ${fmt(b.w)} × ${fmt(b.h)} მმ</span></div>
+            <div class="row">
+              <button data-act="use" data-id="${t.id}" class="primary">ჭრა</button>
+              ${t.params ? `<button data-act="edit" data-id="${t.id}">რედაქტირება</button>` : ""}
+              <button data-act="del" data-id="${t.id}" class="danger">წაშლა</button>
+            </div>
+          </div>`
+        })
+        .join("")
+    : `<p class="muted">${library.length ? "ვერაფერი მოიძებნა." : "ბიბლიოთეკა ცარიელია. თარგი შექმენი „ახალი თარგი“ ჩანართში ან შეინახე გახსნილი ფაილი."}</p>`
+}
+$("export").addEventListener("click", async () => {
+  const templates = await api("/api/templates")
+  const blob = new Blob([JSON.stringify({ app: "skin-cutter", version: 1, templates }, null, 1)], { type: "application/json" })
+  const a = document.createElement("a")
+  a.href = URL.createObjectURL(blob)
+  a.download = `skin-cutter-templates-${new Date().toISOString().slice(0, 10)}.json`
+  a.click()
+  URL.revokeObjectURL(a.href)
+  say($("lib-message"), `ექსპორტი: ${templates.length} თარგი.`, "ok")
+})
+
+$("import").addEventListener("change", async (e) => {
+  const f = e.target.files[0]
+  e.target.value = ""
+  if (!f) return
+  try {
+    const data = JSON.parse(await f.text())
+    const r = await api("/api/templates/import", { method: "POST", body: { templates: data.templates || data } })
+    say($("lib-message"), `იმპორტი: ${r.imported} თარგი.`, "ok")
+    loadLibrary()
+  } catch {
+    say($("lib-message"), "ფაილი ვერ წავიკითხე. საჭიროა „ბიბლიოთეკის ექსპორტით“ შექმნილი .json.", "error")
+  }
+})
+
+$("search").addEventListener("input", renderLibrary)
+$("filter-kind").addEventListener("change", renderLibrary)
+
+$("library").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button")
+  if (!btn) return
+  const t = library.find((x) => x.id === btn.dataset.id)
+  if (!t) return
+  if (btn.dataset.act === "use") {
+    loadShapes(`${t.brand} ${t.model}`, t.shapes)
+    $("save-brand").value = t.brand
+    $("save-model").value = t.model
+    $("save-kind").value = t.kind
+    showTab("cut")
+  } else if (btn.dataset.act === "edit") {
+    openEditor(t)
+    showTab("editor")
+  } else if (btn.dataset.act === "del" && confirm(`წავშალო „${t.brand} ${t.model}“?`)) {
+    await api(`/api/templates/${t.id}`, { method: "DELETE" })
+    loadLibrary()
+  }
+})
+
+// ---------- editor ----------
+let holes = []
+
+const renderHoles = () => {
+  $("holes").innerHTML = holes
+    .map(
+      (h, i) => `<div class="hole" data-i="${i}">
+        <b>${h.type === "circle" ? "წრე" : "მართკუთხ."}</b>
+        <label>X <input type="number" step="0.1" data-k="x" value="${h.x}"></label>
+        <label>Y <input type="number" step="0.1" data-k="y" value="${h.y}"></label>
+        <label>${h.type === "circle" ? "დიამეტრი" : "სიგანე"} <input type="number" step="0.1" data-k="w" value="${h.w}"></label>
+        ${h.type === "rect" ? `<label>სიმაღლე <input type="number" step="0.1" data-k="h" value="${h.h}"></label>
+        <label>რადიუსი <input type="number" step="0.1" data-k="r" value="${h.r}"></label>` : ""}
+        <button data-del="${i}" class="danger">×</button>
+      </div>`
+    )
+    .join("")
+}
+
+$("holes").addEventListener("input", (e) => {
+  const row = e.target.closest(".hole")
+  if (!row || !e.target.dataset.k) return
+  holes[+row.dataset.i][e.target.dataset.k] = +e.target.value
+  drawEditor()
+})
+$("holes").addEventListener("click", (e) => {
+  if (e.target.dataset.del === undefined) return
+  holes.splice(+e.target.dataset.del, 1)
+  renderHoles()
+  drawEditor()
+})
+$("add-circle").addEventListener("click", () => {
+  holes.push({ type: "circle", x: 15, y: 15, w: 10 })
+  renderHoles()
+  drawEditor()
+})
+$("add-rect").addEventListener("click", () => {
+  holes.push({ type: "rect", x: 20, y: 20, w: 30, h: 30, r: 8 })
+  renderHoles()
+  drawEditor()
+})
+for (const id of ["ed-width", "ed-height", "ed-radius"]) $(id).addEventListener("input", () => drawEditor())
+
+const editorParams = () => ({
+  width: +$("ed-width").value,
+  height: +$("ed-height").value,
+  radius: +$("ed-radius").value,
+  holes: holes.map((h) => ({ ...h })),
+})
+
+function drawEditor() {
+  const svg = $("ed-preview")
+  const p = editorParams()
+  if (!(p.width > 0 && p.height > 0)) return
+  const shapes = buildTemplate(p)
+  const pad = 8
+  svg.setAttribute("viewBox", `${-pad} ${-pad} ${p.width + pad * 2} ${p.height + pad * 2}`)
+  svg.innerHTML = ""
+  el("path", { d: pathD(shapes), class: "shape", "fill-rule": "evenodd" }, svg)
+  el("path", { d: "M-3 0H3M0 -3V3", class: "origin" }, svg)
+}
+
+const openEditor = (t) => {
+  editingId = t ? t.id : null
+  $("ed-brand").value = t ? t.brand : ""
+  $("ed-model").value = t ? t.model : ""
+  $("ed-kind").value = t ? t.kind : "phone"
+  $("ed-notes").value = t ? t.notes || "" : ""
+  const p = t && t.params ? t.params : { width: 71.5, height: 146.6, radius: 10, holes: [] }
+  $("ed-width").value = p.width
+  $("ed-height").value = p.height
+  $("ed-radius").value = p.radius
+  holes = (p.holes || []).map((h) => ({ ...h }))
+  renderHoles()
+  drawEditor()
+  say($("ed-message"), "")
+}
+
+$("ed-new").addEventListener("click", () => openEditor(null))
+$("ed-use").addEventListener("click", () => {
+  loadShapes(`${$("ed-brand").value} ${$("ed-model").value}`.trim() || "ახალი თარგი", buildTemplate(editorParams()))
+  $("save-brand").value = $("ed-brand").value
+  $("save-model").value = $("ed-model").value
+  $("save-kind").value = $("ed-kind").value
+  showTab("cut")
+})
+$("ed-save").addEventListener("click", async () => {
+  const msg = $("ed-message")
+  const brand = $("ed-brand").value.trim()
+  const model = $("ed-model").value.trim()
+  if (!brand || !model) return say(msg, "შეიყვანე ბრენდი და მოდელი.", "error")
+  const params = editorParams()
+  if (!(params.width > 0 && params.height > 0)) return say(msg, "შეიყვანე სიგანე და სიმაღლე.", "error")
+  try {
+    const t = await api("/api/templates", {
+      method: "POST",
+      body: { id: editingId, brand, model, kind: $("ed-kind").value, notes: $("ed-notes").value, params, shapes: buildTemplate(params) },
+    })
+    editingId = t.id
+    say(msg, `შენახულია: ${brand} ${model}`, "ok")
+  } catch (err) {
+    say(msg, `შენახვა ვერ მოხერხდა: ${err.message}`, "error")
+  }
+})
+
+// ---------- settings ----------
+const fillSettings = () => {
+  $("set-overcut").value = settings.overcutMm
+  $("set-units").value = settings.unitsPerMm
+  $("set-swap").checked = settings.swapAxes
+  $("set-invx").checked = settings.invertX
+  $("set-invy").checked = settings.invertY
+  $("paperw").value = settings.paperWidthMm
+  $("paperh").value = settings.paperHeightMm
+}
+
+const readSettingsForm = () => ({
+  overcutMm: +$("set-overcut").value,
+  unitsPerMm: +$("set-units").value,
+  swapAxes: $("set-swap").checked,
+  invertX: $("set-invx").checked,
+  invertY: $("set-invy").checked,
+})
+
+$("set-save").addEventListener("click", async () => {
+  try {
+    settings = await api("/api/settings", { method: "POST", body: readSettingsForm() })
+    say($("set-message"), "შენახულია.", "ok")
+  } catch (err) {
+    say($("set-message"), err.message, "error")
+  }
+})
+
+$("orient").addEventListener("click", async () => {
+  settings = await api("/api/settings", { method: "POST", body: readSettingsForm() })
+  if (!confirm("ორიენტაციის ტესტი: L ფორმა, 30 მმ მარცხნივ და 10 მმ უკან, ლაზერის ჯვართან. გავგზავნო?")) return
+  const L = [{ points: [[5, 15], [5, 5], [35, 5]], closed: false }]
+  const msg = $("set-message")
+  try {
+    await api("/api/cut", { method: "POST", body: { job: buildJob(L, settings) } })
+    say(msg, "გაიგზავნა. გრძელი ხაზი უნდა იყოს წინა კიდის გასწვრივ, ჯვრიდან მარცხნივ; მოკლე — უკან.", "ok")
+  } catch (err) {
+    say(msg, ERR[err.message] || err.message, "error")
+  }
+})
+
+// ---------- start ----------
+api("/api/version").then((v) => ($("version").textContent = v.version ? `v${v.version}` : "")).catch(() => {})
+api("/api/settings").then((s) => {
+  settings = s
+  fillSettings()
+  drawCut()
+})
+openEditor(null)
