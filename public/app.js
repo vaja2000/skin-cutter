@@ -101,7 +101,7 @@ const loadShapes = (name, shapes, info = "") => {
   $("mirror").checked = false
   const b = bbox(shapes)
   // a phone that is too long for the feed direction is laid sideways, top to the left (as the Daqin app does)
-  const usableLen = (+$("paperh").value || 0) - 2 * rollerMargin()
+  const usableLen = (+$("paperh").value || 0) - rollerMargin() - (+(settings.frontMarginMm ?? 1) || 0)
   const usableWid = +$("paperw").value || 0
   const fitsUpright = b.h <= usableLen && b.w <= usableWid
   const fitsSideways = b.w <= usableLen && b.h <= usableWid
@@ -157,18 +157,16 @@ $("center").addEventListener("change", () => {
   drawCut()
 })
 
-// with "centre on sheet" the offsets follow the shape and the sheet size (never below 0)
+// automatic position (the "center" checkbox keeps its old id)
 const updateCentering = (shapes) => {
   const on = $("center").checked
   $("offx").disabled = on
   $("offy").disabled = on
   if (!on || !shapes) return
-  const b = bbox(shapes)
-  const half = (v) => Math.max(0, Math.round(v * 50) / 100)
-  // across the sheet: as close to the right edge (laser cross) as allowed, so the rest of the sheet stays usable;
-  // along the feed: in the middle, so both ends keep the same margin for the rollers
+  // start at the laser cross like the Daqin app: right edge and front edge of the sheet,
+  // so the rest of the sheet stays free and the back end stays under the rollers
   $("offx").value = Math.max(0, +(settings.rightMarginMm ?? 1) || 0)
-  $("offy").value = half((+$("paperh").value || 0) - b.h)
+  $("offy").value = Math.max(0, +(settings.frontMarginMm ?? 1) || 0)
 }
 
 function placedShapes() {
@@ -199,7 +197,6 @@ function drawCut() {
   el("path", { d: pathD(placed, ([a, b]) => [-a, -b]), class: "shape" }, svg)
   const roller = rollerMargin()
   if (roller > 0) {
-    el("line", { x1: -pw, y1: -roller, x2: 0, y2: -roller, class: "fold" }, svg)
     el("line", { x1: -pw, y1: -(ph - roller), x2: 0, y2: -(ph - roller), class: "fold" }, svg)
   }
   const problem = sheetProblem(pb)
@@ -216,10 +213,11 @@ function sheetProblem(pb) {
   const ph = +$("paperh").value || 0
   const roller = rollerMargin()
   if (pb.maxX > pw || pb.maxY > ph) return "ფურცელზე არ ეტევა"
-  if (pb.minY < roller - 0.01 || pb.maxY > ph - roller + 0.01) {
-    return pb.maxY - pb.minY > ph - 2 * roller
-      ? `ფურცლისთვის გრძელია: გორგოლაჭებს ${fmt(roller)} მმ უნდა დარჩეს თითო ბოლოში (თუ ნაწილებიანია — „ნაწილების განლაგება“)`
-      : `გორგოლაჭების ზოლში შედის — გადაწიე ან ჩართე „ფურცლის შუაში“`
+  // only the back end matters: that is where the sheet leaves the rollers
+  if (pb.maxY > ph - roller + 0.01) {
+    return pb.maxY - pb.minY > ph - roller
+      ? `ფურცლისთვის გრძელია: უკანა ბოლოში გორგოლაჭებს ${fmt(roller)} მმ უნდა დარჩეს (თუ ნაწილებიანია — „ნაწილების განლაგება“)`
+      : `უკანა ბოლოსთან გორგოლაჭების ზოლში შედის — წინიდან ნაკლები დაშორება მიეცი`
   }
   return ""
 }
@@ -228,7 +226,7 @@ $("arrange").addEventListener("click", () => {
   const msg = $("message")
   const shapes = currentShapes()
   if (!shapes) return say(msg, "ჯერ გახსენი ფაილი ან თარგი.", "error")
-  const maxLen = (+$("paperh").value || 0) - 2 * rollerMargin()
+  const maxLen = (+$("paperh").value || 0) - rollerMargin() - (+(settings.frontMarginMm ?? 1) || 0)
   const res = arrangePieces(shapes, maxLen)
   if (!res) return say(msg, `ერთი ნაჭერი ${fmt(maxLen)} მმ-ზე გრძელია და ამ ფურცელზე ვერ ჩაეტევა.`, "error")
   const b = bbox(res)
@@ -575,6 +573,7 @@ const fillSettings = () => {
   $("set-overcut").value = settings.overcutMm
   $("set-roller").value = settings.rollerMarginMm ?? 8
   $("set-right").value = settings.rightMarginMm ?? 1
+  $("set-front").value = settings.frontMarginMm ?? 1
   $("set-units").value = settings.unitsPerMm
   $("set-swap").checked = settings.swapAxes
   $("set-invx").checked = settings.invertX
@@ -588,6 +587,7 @@ const readSettingsForm = () => ({
   overcutMm: +$("set-overcut").value,
   rollerMarginMm: +$("set-roller").value,
   rightMarginMm: +$("set-right").value,
+  frontMarginMm: +$("set-front").value,
   unitsPerMm: +$("set-units").value,
   swapAxes: $("set-swap").checked,
   invertX: $("set-invx").checked,
