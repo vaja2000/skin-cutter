@@ -227,6 +227,8 @@ p { margin: 6px 0; }
 .card-t .thumb .shape, .tile-thumb .shape { stroke: #1d1d1d; stroke-width: 1.1; fill: #fff; }
 
 /* library levels */
+.side-filter { display: inline-flex; margin: 0 0 12px; }
+.side-filter .muted { font-weight: 400; margin-left: 2px; }
 .crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin: 0 2px 10px; }
 .crumbs button { border: 0; background: none; padding: 4px 8px; border-radius: 8px; color: #5b514e; }
 .crumbs button:hover { background: #fff; }

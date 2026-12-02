@@ -345,6 +345,9 @@ const KIND_ICON = {
 
 const libNav = { kind: null, brand: null, series: null, device: null }
 const LEVELS = ["kind", "brand", "series", "device"]
+// which side of the device a template covers: a saved "side" wins, otherwise "Front" in the name
+const sideOf = (t) => t.side || (/front/i.test(naming(t).variant) ? "front" : "back")
+let libSide = "all"
 
 const templateCard = (t, showName) => {
   const b = bbox(t.shapes)
@@ -416,8 +419,17 @@ const renderLibrary = () => {
   })
   const level = LEVELS.find((lv) => !libNav[lv])
   if (!level) {
-    // inside a model: its templates
-    $("library").innerHTML = `<div class="grid">${inScope.map((t) => templateCard(t, false)).join("")}</div>`
+    // inside a model: its templates, with a front / back filter when it has both
+    const counts = { front: 0, back: 0 }
+    inScope.forEach((t) => counts[sideOf(t)]++)
+    const both = counts.front && counts.back
+    if (!both) libSide = "all"
+    const shown = inScope.filter((t) => libSide === "all" || sideOf(t) === libSide)
+    const chip = (v, label, n) => `<button data-side="${v}" class="${libSide === v ? "on" : ""}">${label} <span class="muted">${n}</span></button>`
+    const filter = both
+      ? `<div class="chips side-filter">${chip("all", "ყველა", inScope.length)}${chip("back", "უკანა (Back)", counts.back)}${chip("front", "წინა (Front)", counts.front)}</div>`
+      : ""
+    $("library").innerHTML = `${filter}<div class="grid">${shown.map((t) => templateCard(t, false)).join("")}</div>`
     return
   }
   const groups = new Map()
@@ -439,8 +451,14 @@ const renderLibrary = () => {
 }
 
 $("library").addEventListener("click", (e) => {
+  const side = e.target.closest("button[data-side]")
+  if (side) {
+    libSide = side.dataset.side
+    return renderLibrary()
+  }
   const tile = e.target.closest("button.tile")
   if (!tile) return
+  libSide = "all"
   libNav[tile.dataset.level] = tile.dataset.value
   renderLibrary()
 })
