@@ -26,7 +26,8 @@ const DEFAULT_SETTINGS = {
   paperWidthMm: 120, // the owner's standard phone sheet is 12 x 18 cm
   paperHeightMm: 180,
   centerOnSheet: true, // place every job in the middle of the sheet
-  rollerMarginMm: 8, // keep this much uncut paper at the front and back so the rollers never lose the sheet
+  rollerMarginMm: 8,
+  rightMarginMm: 1, // auto position: start this far left of the laser cross (the sheet's right edge) // keep this much uncut paper at the front and back so the rollers never lose the sheet
 }
 
 fs.mkdirSync(TEMPLATES, { recursive: true })

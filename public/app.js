@@ -160,7 +160,9 @@ const updateCentering = (shapes) => {
   if (!on || !shapes) return
   const b = bbox(shapes)
   const half = (v) => Math.max(0, Math.round(v * 50) / 100)
-  $("offx").value = half((+$("paperw").value || 0) - b.w)
+  // across the sheet: as close to the right edge (laser cross) as allowed, so the rest of the sheet stays usable;
+  // along the feed: in the middle, so both ends keep the same margin for the rollers
+  $("offx").value = Math.max(0, +(settings.rightMarginMm ?? 1) || 0)
   $("offy").value = half((+$("paperh").value || 0) - b.h)
 }
 
@@ -567,6 +569,7 @@ $("ed-save").addEventListener("click", async () => {
 const fillSettings = () => {
   $("set-overcut").value = settings.overcutMm
   $("set-roller").value = settings.rollerMarginMm ?? 8
+  $("set-right").value = settings.rightMarginMm ?? 1
   $("set-units").value = settings.unitsPerMm
   $("set-swap").checked = settings.swapAxes
   $("set-invx").checked = settings.invertX
@@ -579,6 +582,7 @@ const fillSettings = () => {
 const readSettingsForm = () => ({
   overcutMm: +$("set-overcut").value,
   rollerMarginMm: +$("set-roller").value,
+  rightMarginMm: +$("set-right").value,
   unitsPerMm: +$("set-units").value,
   swapAxes: $("set-swap").checked,
   invertX: $("set-invx").checked,
