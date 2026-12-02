@@ -11,4 +11,7 @@ git push origin $tag
 $env:GH_TOKEN = [Environment]::GetEnvironmentVariable("GH_TOKEN", "User")
 if (-not $env:GH_TOKEN) { throw "GH_TOKEN is not set (setx GH_TOKEN ...)." }
 $env:CSC_IDENTITY_AUTO_DISCOVERY = "false"
+# electron-builder sometimes races itself creating the GitHub release ("already_exists");
+# a second run then uploads the missing files to the release that now exists
 npm run release
+if ($LASTEXITCODE -ne 0) { npm run release }
