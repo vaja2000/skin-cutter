@@ -226,6 +226,16 @@ $("test").addEventListener("click", () => {
     sendJob(square(a, b, 10), "საცდელი ჭრა")
 })
 
+$("reset").addEventListener("click", async () => {
+  const msg = $("message")
+  try {
+    await api("/api/reset", { method: "POST" })
+    say(msg, "რესეტი გაიგზავნა.", "ok")
+  } catch (err) {
+    say(msg, ERR[err.message] || err.message, "error")
+  }
+})
+
 $("feed").addEventListener("click", async () => {
   const msg = $("message")
   try {

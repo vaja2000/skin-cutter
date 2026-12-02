@@ -1,7 +1,8 @@
 # Talks to the IDskin B158 (SKYCUT "SKY32 Vi", USB printer class) through the Windows usbprint interface.
 #   -Status          prints "found" or "missing"
-#   -Path <file>     sends the file's bytes to the cutter
-param([string]$Path, [switch]$Status)
+#   -Path <file>     resets the cutter, then sends the file's bytes
+#   -Reset           only the reset ("BAUD1;" x5, as the Daqin app's Reset button)
+param([string]$Path, [switch]$Status, [switch]$Reset)
 $ErrorActionPreference = "Stop"
 
 $src = @'
@@ -29,11 +30,31 @@ public static class SkyCut{
    }
   }finally{SetupDiDestroyDeviceInfoList(s);}
  }
- public static int Send(byte[] data){
+ // The Daqin app's "Reset" button writes "BAUD1;" five times as separate packets.
+ // It brings the B158 out of the state where it only beeps and ignores jobs.
+ static void ResetOn(IntPtr h){
+  var cmd=System.Text.Encoding.ASCII.GetBytes("BAUD1;");
+  for(int i=0;i<5;i++){
+   int w;if(!WriteFile(h,cmd,cmd.Length,out w,IntPtr.Zero))throw new Exception("write_failed:"+Marshal.GetLastWin32Error());
+   System.Threading.Thread.Sleep(10);
+  }
+ }
+ static IntPtr Open(){
   var p=Find();if(p==null)throw new Exception("cutter_not_found");
   var h=CreateFile(p,0x40000000,3,IntPtr.Zero,3,0,IntPtr.Zero);
   if(h==(IntPtr)(-1))throw new Exception("open_failed:"+Marshal.GetLastWin32Error());
+  return h;
+ }
+ public static void Reset(){
+  var h=Open();
+  try{ResetOn(h);}finally{CloseHandle(h);}
+ }
+ public static int Send(byte[] data){
+  var h=Open();
   try{
+   // reset first, like pressing "Reset" in the Daqin app, so a beeping machine accepts the job
+   ResetOn(h);
+   System.Threading.Thread.Sleep(300);
    int sent=0;
    // same pacing as the manufacturer's software: 200-byte packets about every 20 ms;
    // one large write makes the B158 beep and drop the job
@@ -50,6 +71,11 @@ public static class SkyCut{
 '@
 Add-Type $src
 
+if ($Reset) {
+  [SkyCut]::Reset()
+  "reset"
+  exit 0
+}
 if ($Status) {
   if ([SkyCut]::Find()) { "found" } else { "missing" }
   exit 0

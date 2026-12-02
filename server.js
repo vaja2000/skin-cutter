@@ -135,6 +135,17 @@ const api = async (req, res, url) => {
     }
   }
 
+  if (p === "/api/reset" && req.method === "POST") {
+    if (sending) return send(res, 409, { error: "busy" })
+    try {
+      await runSend(["-Reset"])
+      return send(res, 200, { ok: true })
+    } catch (e) {
+      const msg = String(e.message)
+      return send(res, 500, { error: msg.includes("cutter_not_found") ? "not_connected" : "send_failed", detail: msg })
+    }
+  }
+
   if (p === "/api/cut" && req.method === "POST") {
     const { job } = await readBody(req)
     if (typeof job !== "string" || !JOB_PATTERN.test(job) || !job.startsWith("IN ") || !job.endsWith("@;")) {
