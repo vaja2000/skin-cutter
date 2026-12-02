@@ -533,7 +533,13 @@ export const placeShapes = (shapes, offsetX, offsetY) => {
 // placed: shapes in (a = mm left of origin, b = mm back from the front edge)
 export const buildJob = (placed, settings) => {
   const k = settings.unitsPerMm
-  const toMachine = ([a, b]) => {
+  // fixed correction between the laser cross and where the knife really cuts (mm):
+  // + moves the cut left / further back from the front edge
+  const offA = +settings.cutOffsetLeftMm || 0
+  const offB = +settings.cutOffsetBackMm || 0
+  const toMachine = ([a0, b0]) => {
+    const a = a0 + offA
+    const b = b0 + offB
     let x = settings.swapAxes ? b : a
     let y = settings.swapAxes ? a : b
     if (settings.invertX) x = -x

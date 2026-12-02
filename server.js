@@ -35,6 +35,9 @@ const DEFAULT_SETTINGS = {
   // get closer than 30 mm to the sheet's right edge (measured 2026-12-02), so the mark sits at 32 mm
   markRightMm: 32,
   markFrontMm: 6,
+  // laser-to-knife correction, found by printing and cutting (mm; + = cut further left / further back)
+  cutOffsetLeftMm: 0,
+  cutOffsetBackMm: 0,
   frontMarginMm: 1, // automatic position: start this far back from the laser cross (the sheet's front edge)
   rightMarginMm: 1, // automatic position: start this far left of the laser cross (the sheet's right edge)
 }
@@ -179,7 +182,8 @@ const api = async (req, res, url) => {
         if (typeof def === "boolean") next[key] = Boolean(body[key])
         else {
           const n = Number(body[key])
-          if (Number.isFinite(n) && n >= 0 && n < 10000) next[key] = n
+          const min = key.startsWith("cutOffset") ? -20 : 0 // corrections may be negative
+          if (Number.isFinite(n) && n >= min && n < 10000) next[key] = n
         }
       }
       fs.writeFileSync(SETTINGS, JSON.stringify(next, null, 2))

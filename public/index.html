@@ -266,6 +266,13 @@
       <label>გორგოლაჭების მარაგი ფურცლის უკანა ბოლოში, მმ <input type="number" id="set-roller" step="0.5" min="0"></label>
       <p class="muted">ფურცლის უკანა კიდიდან ამდენი არ იჭრება, რომ ფურცელი გორგოლაჭებიდან არ გამოვარდეს (B158, 12×18 სმ ფურცელი: ~8 მმ).</p>
 
+      <h2>ჭრის კორექცია (ლაზერი ↔ დანა)</h2>
+      <div class="row">
+        <label>წინ / უკან, მმ <input type="number" id="set-off-back" step="0.1"></label>
+        <label>მარცხნივ / მარჯვნივ, მმ <input type="number" id="set-off-left" step="0.1"></label>
+      </div>
+      <p class="muted">თუ დაბეჭდილზე ამოჭრისას ერთ მხარეს მეტი ზოლი რჩება: <b>წინ / უკან</b> — უარყოფითი რიცხვი ჭრას წინა კიდისკენ (ქვემოთ) წაიღებს, დადებითი — უკან; <b>მარცხნივ / მარჯვნივ</b> — დადებითი მარცხნივ, უარყოფითი მარჯვნივ. მოქმედებს ყველა ჭრაზე.</p>
+
       <h2>ღერძები</h2>
       <label class="check"><input type="checkbox" id="set-swap"> X და Y ღერძების გაცვლა</label>
       <label class="check"><input type="checkbox" id="set-invx"> X-ის შებრუნება</label>

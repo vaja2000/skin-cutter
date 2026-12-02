@@ -576,6 +576,8 @@ const fillSettings = () => {
   $("set-overcut").value = settings.overcutMm
   $("set-roller").value = settings.rollerMarginMm ?? 8
   $("set-right").value = settings.rightMarginMm ?? 1
+  $("set-off-back").value = settings.cutOffsetBackMm ?? 0
+  $("set-off-left").value = settings.cutOffsetLeftMm ?? 0
   $("set-front").value = settings.frontMarginMm ?? 1
   $("set-units").value = settings.unitsPerMm
   $("set-swap").checked = settings.swapAxes
@@ -590,6 +592,8 @@ const readSettingsForm = () => ({
   overcutMm: +$("set-overcut").value,
   rollerMarginMm: +$("set-roller").value,
   rightMarginMm: +$("set-right").value,
+  cutOffsetBackMm: +$("set-off-back").value || 0,
+  cutOffsetLeftMm: +$("set-off-left").value || 0,
   frontMarginMm: +$("set-front").value,
   unitsPerMm: +$("set-units").value,
   swapAxes: $("set-swap").checked,
