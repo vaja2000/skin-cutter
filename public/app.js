@@ -319,29 +319,41 @@ const loadLibrary = async () => {
   renderLibrary()
 }
 
-// kind filter as chips (the hidden select keeps the value)
-const renderKindChips = () => {
-  const cur = $("filter-kind").value
-  const counts = library.reduce((m, t) => ((m[t.kind] = (m[t.kind] || 0) + 1), m), {})
-  const kinds = [["", "ყველა"], ...Object.entries(KIND).filter(([k]) => counts[k])]
-  $("kind-chips").innerHTML = kinds
-    .map(([k, l]) => `<button data-kind="${k}" class="${k === cur ? "on" : ""}">${l}${k ? ` ${counts[k]}` : ""}</button>`)
-    .join("")
+// ----- library levels: device type → brand → series → model → templates -----
+// A template's model name is "<model> — <variant>"; the series is the model up to its first number
+// ("Galaxy S24 Ultra" → "Galaxy S24", "iPhone 17 Pro" → "iPhone 17"). Saved fields win when present.
+const naming = (t) => {
+  const [head, ...rest] = String(t.model || "").split(" — ")
+  const device = (t.device || head || "").trim()
+  const variant = (t.variant || rest.join(" — ") || "თარგი").trim()
+  let series = (t.series || "").trim()
+  if (!series) {
+    const words = device.split(/\s+/)
+    const i = words.findIndex((w) => /\d/.test(w))
+    series = i >= 0 ? words.slice(0, i + 1).join(" ") : device
+  }
+  return { kind: t.kind || "other", brand: (t.brand || "—").trim(), series, device, variant }
 }
-$("kind-chips").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-kind]")
-  if (!b) return
-  $("filter-kind").value = b.dataset.kind
-  renderLibrary()
-})
 
-const card = (t) => {
+const KIND_ICON = {
+  phone: '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  tablet: '<rect x="4" y="2" width="16" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  laptop: '<rect x="4" y="4" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
+  watch: '<rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 6V2h6v4M9 18v4h6v-4"/>',
+  other: '<rect x="4" y="4" width="16" height="16" rx="3"/>',
+}
+
+const libNav = { kind: null, brand: null, series: null, device: null }
+const LEVELS = ["kind", "brand", "series", "device"]
+
+const templateCard = (t, showName) => {
   const b = bbox(t.shapes)
+  const n = naming(t)
   return `<div class="card-t">
     <div class="thumb">${thumb(t.shapes)}</div>
     <div class="body">
-      <div class="title">${esc(t.model)}</div>
-      <div class="meta"><span class="badge">${KIND[t.kind] || ""}</span><span class="badge">${fmt(b.w)} × ${fmt(b.h)} მმ</span></div>
+      <div class="title">${esc(showName ? `${n.device} — ${n.variant}` : n.variant)}</div>
+      <div class="meta"><span class="badge">${fmt(b.w)} × ${fmt(b.h)} მმ</span></div>
       <div class="acts">
         <button data-act="use" data-id="${t.id}" class="primary" title="ჭრის ჩანართში გახსნა">ჭრა</button>
         <button data-act="print" data-id="${t.id}" title="ბეჭდვის ჩანართში გახსნა">ბეჭდვა</button>
@@ -352,24 +364,86 @@ const card = (t) => {
   </div>`
 }
 
+const groupTile = (level, value, label, list) => {
+  const icon = level === "kind" ? `<svg viewBox="0 0 24 24" class="kind-icon">${KIND_ICON[value] || KIND_ICON.other}</svg>` : thumb(list[0].shapes)
+  const sub = level === "device" ? `${list.length} თარგი` : `${list.length} თარგი`
+  return `<button class="tile" data-level="${level}" data-value="${esc(value)}">
+    <div class="tile-thumb">${icon}</div>
+    <div class="tile-body"><div class="tile-title">${esc(label)}</div><div class="muted small">${sub}</div></div>
+  </button>`
+}
+
+const renderCrumbs = () => {
+  const parts = [`<button data-crumb="-1" class="${libNav.kind ? "" : "on"}">ყველა</button>`]
+  LEVELS.forEach((lv, i) => {
+    const v = libNav[lv]
+    if (!v) return
+    const label = lv === "kind" ? KIND[v] || v : v
+    parts.push(`<span class="sep">›</span><button data-crumb="${i}" class="${LEVELS.slice(i + 1).some((l) => libNav[l]) ? "" : "on"}">${esc(label)}</button>`)
+  })
+  $("lib-crumbs").innerHTML = parts.join("")
+}
+
+$("lib-crumbs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-crumb]")
+  if (!b) return
+  const i = +b.dataset.crumb
+  LEVELS.forEach((lv, j) => {
+    if (j > i) libNav[lv] = null
+  })
+  renderLibrary()
+})
+
 const renderLibrary = () => {
-  renderKindChips()
   const q = $("search").value.trim().toLowerCase()
-  const kind = $("filter-kind").value
-  const items = library.filter((t) => (!kind || t.kind === kind) && `${t.brand} ${t.model}`.toLowerCase().includes(q))
-  if (!items.length) {
-    $("library").innerHTML = `<p class="empty">${library.length ? "ვერაფერი მოიძებნა." : "ბიბლიოთეკა ცარიელია. თარგი შექმენი „ახალი თარგი“ ჩანართში ან შეინახე გახსნილი ფაილი."}</p>`
+  renderCrumbs()
+  $("lib-crumbs").style.visibility = q ? "hidden" : ""
+  if (!library.length) {
+    $("library").innerHTML = `<p class="empty">ბიბლიოთეკა ცარიელია. თარგი შექმენი „ახალი თარგი“ ჩანართში ან შეინახე გახსნილი ფაილი.</p>`
+    return
+  }
+  // search: every matching template at once
+  if (q) {
+    const hits = library.filter((t) => `${t.brand} ${t.model} ${t.series || ""}`.toLowerCase().includes(q))
+    $("library").innerHTML = hits.length
+      ? `<div class="grid">${hits.map((t) => templateCard(t, true)).join("")}</div>`
+      : `<p class="empty">ვერაფერი მოიძებნა.</p>`
+    return
+  }
+  const inScope = library.filter((t) => {
+    const n = naming(t)
+    return LEVELS.every((lv) => !libNav[lv] || n[lv] === libNav[lv])
+  })
+  const level = LEVELS.find((lv) => !libNav[lv])
+  if (!level) {
+    // inside a model: its templates
+    $("library").innerHTML = `<div class="grid">${inScope.map((t) => templateCard(t, false)).join("")}</div>`
     return
   }
   const groups = new Map()
-  for (const t of items) {
-    if (!groups.has(t.brand)) groups.set(t.brand, [])
-    groups.get(t.brand).push(t)
+  for (const t of inScope) {
+    const v = naming(t)[level]
+    if (!groups.has(v)) groups.set(v, [])
+    groups.get(v).push(t)
   }
-  $("library").innerHTML = [...groups.entries()]
-    .map(([brand, list]) => `<section class="brand-group"><h3>${esc(brand)} <span>${list.length}</span></h3><div class="grid">${list.map(card).join("")}</div></section>`)
-    .join("")
+  const order = level === "kind" ? Object.keys(KIND) : [...groups.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  // a level with a single choice is skipped (e.g. only one series of a brand)
+  if (groups.size === 1 && level !== "kind") {
+    libNav[level] = [...groups.keys()][0]
+    return renderLibrary()
+  }
+  $("library").innerHTML = `<div class="grid tiles">${order
+    .filter((v) => groups.has(v))
+    .map((v) => groupTile(level, v, level === "kind" ? KIND[v] || v : v, groups.get(v)))
+    .join("")}</div>`
 }
+
+$("library").addEventListener("click", (e) => {
+  const tile = e.target.closest("button.tile")
+  if (!tile) return
+  libNav[tile.dataset.level] = tile.dataset.value
+  renderLibrary()
+})
 $("export").addEventListener("click", async () => {
   const templates = await api("/api/templates")
   const blob = new Blob([JSON.stringify({ app: "skin-cutter", version: 1, templates }, null, 1)], { type: "application/json" })
