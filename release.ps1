@@ -13,5 +13,9 @@ if (-not $env:GH_TOKEN) { throw "GH_TOKEN is not set (setx GH_TOKEN ...)." }
 $env:CSC_IDENTITY_AUTO_DISCOVERY = "false"
 # electron-builder sometimes races itself creating the GitHub release ("already_exists");
 # a second run then uploads the missing files to the release that now exists
-npm run release
-if ($LASTEXITCODE -ne 0) { npm run release }
+for ($i = 0; $i -lt 3; $i++) {
+  npm run release
+  Start-Sleep 15
+  $names = (Invoke-RestMethod "https://api.github.com/repos/vaja2000/skin-cutter/releases/tags/$tag").assets | ForEach-Object name
+  if (($names -contains "latest.yml") -and ($names -contains "Skin-Cutter-Setup-$version.exe")) { "release $tag complete"; break }
+}
