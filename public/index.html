@@ -135,12 +135,19 @@
       <label class="check"><input type="checkbox" id="pr-outline"> კონტურის ღია ხაზის დაბეჭდვაც</label>
 
       <h2>4. ბეჭდვა და ჭრა</h2>
+      <label>პრინტერი <select id="pr-printer"></select></label>
+      <div class="row">
+        <label>ასლები <input type="number" id="pr-copies" min="1" max="50" value="1"></label>
+        <button id="pr-prefs" title="Epson-ის ფანჯარა: Media Type, Print Quality, Paper Source, Borderless">პრინტერის პარამეტრები</button>
+      </div>
+      <label class="check"><input type="checkbox" id="pr-dialog"> Windows-ის ბეჭდვის ფანჯრის ჩვენება</label>
+      <p class="muted">„პრინტერის პარამეტრებში“ ერთხელ დააყენე: Media Type — <b>მქრქალი (Matte)</b> ქაღალდი (მაგ. Epson Matte / Archival Matte; არა Glossy), Print Quality — High, Paper Source, <b>Borderless — გამორთული</b> (უკიდეო ბეჭდვა სურათს ადიდებს და ჭრა აღარ დაემთხვევა). Epson ამას დაიმახსოვრებს.</p>
       <div class="actions">
         <button id="pr-print" class="primary">ბეჭდვა</button>
         <button id="pr-pdf">PDF-ად შენახვა</button>
         <button id="pr-cut">ჭრა ნიშნულიდან</button>
       </div>
-      <p class="muted">ბეჭდვის ფანჯარაში: Epson, ქაღალდის ზომა ზუსტად ეს, ხარისხი — მაღალი, მასშტაბი 100% (არა „Fit to page“). მერე ფურცელი ჩადე ჭრის აპარატში, ლაზერის ჯვარი დაუმიზნე დაბეჭდილ ნიშნულს და დააჭირე „ჭრა ნიშნულიდან“.</p>
+      <p class="muted">დაბეჭდილი ფურცელი ჩადე ჭრის აპარატში, ლაზერის ჯვარი დაუმიზნე დაბეჭდილ ნიშნულს და დააჭირე „ჭრა ნიშნულიდან“.</p>
       <p id="pr-message" class="message"></p>
     </aside>
     <div class="stage">

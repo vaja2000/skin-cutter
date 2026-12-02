@@ -48,17 +48,46 @@ const withPrintWindow = async (job, fn) => {
   }
 }
 
+// standard sizes go to the driver by name so it uses its own A4 / A3 form; anything else is custom
+const pageSizeFor = (w, h) => {
+  const near = (a, b) => Math.abs(a - b) < 0.6
+  if ((near(w, 210) && near(h, 297)) || (near(w, 297) && near(h, 210))) return { pageSize: "A4", landscape: w > h }
+  if ((near(w, 297) && near(h, 420)) || (near(w, 420) && near(h, 297))) return { pageSize: "A3", landscape: w > h }
+  return { pageSize: { width: Math.round(w * 1000), height: Math.round(h * 1000) }, landscape: false }
+}
+
+ipcMain.handle("printers", async (event) => {
+  const list = await event.sender.getPrintersAsync()
+  return list.map((p) => ({ name: p.name, displayName: p.displayName || p.name, isDefault: !!p.isDefault }))
+})
+
+// the printer driver's own "Printing Preferences" (media type, quality, paper source ...);
+// Windows keeps what is chosen there as the printer's defaults, which our silent prints use
+ipcMain.handle("printer-preferences", async (event, name) => {
+  const list = await event.sender.getPrintersAsync()
+  if (!list.some((p) => p.name === name)) return { ok: false, reason: "unknown_printer" }
+  const { spawn } = require("child_process")
+  spawn("rundll32.exe", ["printui.dll,PrintUIEntry", "/e", "/n", name], { detached: true, stdio: "ignore", windowsHide: false }).unref()
+  return { ok: true }
+})
+
 ipcMain.handle("print-sheet", (event, job) =>
   withPrintWindow(
     job,
     (pw, w, h) =>
       new Promise((resolve) => {
+        const size = pageSizeFor(w, h)
+        const copies = Math.max(1, Math.min(50, Math.round(Number(job.copies) || 1)))
         pw.webContents.print(
           {
-            silent: false,
+            silent: !job.showDialog && !!job.deviceName,
+            deviceName: job.deviceName || undefined,
+            copies,
             printBackground: true,
+            color: true,
             margins: { marginType: "none" },
-            pageSize: { width: Math.round(w * 1000), height: Math.round(h * 1000) },
+            pageSize: size.pageSize,
+            landscape: size.landscape,
             scaleFactor: 100,
           },
           (ok, reason) => resolve({ ok, reason: reason || "" })

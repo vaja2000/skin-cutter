@@ -309,15 +309,46 @@ const printJob = async () => {
     widthMm: s.w,
     heightMm: s.h,
     image: st.image ? { bytes: await st.image.file.arrayBuffer(), ext: st.image.ext } : null,
+    deviceName: $("pr-printer").value || "",
+    copies: +$("pr-copies").value || 1,
+    showDialog: $("pr-dialog").checked,
   }
 }
 
+// printer choice is remembered on this computer
+const PRINTER_KEY = "skin-cutter-printer"
+
+const loadPrinters = async () => {
+  const sel = $("pr-printer")
+  if (!window.skinCutter) {
+    sel.innerHTML = `<option value="">მხოლოდ დესკტოპ აპში</option>`
+    sel.disabled = true
+    $("pr-prefs").disabled = true
+    return
+  }
+  const list = await window.skinCutter.printers().catch(() => [])
+  const saved = localStorage.getItem(PRINTER_KEY)
+  const pick = list.find((p) => p.name === saved) || list.find((p) => /L18050|epson/i.test(p.name)) || list.find((p) => p.isDefault) || list[0]
+  sel.innerHTML = list.map((p) => `<option value="${p.name.replace(/"/g, "&quot;")}">${p.displayName}${p.isDefault ? " (ნაგულისხმევი)" : ""}</option>`).join("")
+  if (pick) sel.value = pick.name
+}
+
+$("pr-printer").addEventListener("change", (e) => localStorage.setItem(PRINTER_KEY, e.target.value))
+
+$("pr-prefs").addEventListener("click", async () => {
+  const name = $("pr-printer").value
+  if (!name || !window.skinCutter) return
+  const r = await window.skinCutter.printerPreferences(name)
+  say(r.ok ? "გაიხსნა პრინტერის პარამეტრები (Epson-ის ფანჯარა). შეინახე „OK“-ით — შემდეგი ბეჭდვები ამ პარამეტრებით წავა." : "პრინტერის პარამეტრები ვერ გაიხსნა.", r.ok ? "ok" : "error")
+})
+
 $("pr-print").addEventListener("click", async () => {
   if (!window.skinCutter) return say("ბეჭდვა მუშაობს მხოლოდ დესკტოპ აპში (Skin Cutter).", "error")
-  say("იხსნება ბეჭდვის ფანჯარა… აირჩიე Epson, მაღალი ხარისხი და ქაღალდის ზომა; მასშტაბი — 100% (არა „Fit“).")
+  const job = await printJob()
+  say(job.showDialog || !job.deviceName ? "იხსნება ბეჭდვის ფანჯარა… მასშტაბი — 100% (არა „Fit“)." : `იბეჭდება: ${job.deviceName}…`)
   try {
-    const r = await window.skinCutter.printSheet(await printJob())
-    say(r.ok ? "დაიბეჭდა. ფურცელი ჩადე აპარატში, ლაზერის ჯვარი — ნიშნულზე, მერე „ჭრა ნიშნულიდან“." : `ბეჭდვა გაუქმდა${r.reason ? ` (${r.reason})` : ""}.`, r.ok ? "ok" : "")
+    const r = await window.skinCutter.printSheet(job)
+    say(r.ok ? "გაიგზავნა პრინტერზე. ფურცელი ჩადე ჭრის აპარატში, ლაზერის ჯვარი — ნიშნულზე, მერე „ჭრა ნიშნულიდან“." : `ბეჭდვა არ შედგა${r.reason ? ` (${r.reason})` : ""}.`, r.ok ? "ok" : "error")
   } catch (err) {
     say(`ბეჭდვა ვერ მოხერხდა: ${err.message}`, "error")
   }
@@ -359,6 +390,7 @@ export const openPrintTab = async () => {
     say("სერვერთან კავშირი ვერ მოხერხდა.", "error")
   }
   if (!$("pr-orient").options.length) fillOrient()
+  if (!$("pr-printer").options.length) loadPrinters()
   fillTemplates()
   draw()
 }
