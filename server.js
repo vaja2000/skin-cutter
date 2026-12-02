@@ -151,6 +151,7 @@ const MIME = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".ico": "image/x-icon",
+  ".ttf": "font/ttf",
 }
 
 const api = async (req, res, url) => {

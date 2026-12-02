@@ -1,5 +1,13 @@
 /* Skin Cutter — b2skin colours, compact for a laptop screen */
+/* the owner's font from b2service / b2skin: titles, tabs and buttons; body text stays plain for small sizes */
+@font-face {
+  font-family: "BPG Nino Mtavruli";
+  src: url("/fonts/bpg-nino-mtavruli-bold.ttf") format("truetype");
+  font-weight: 700;
+  font-display: swap;
+}
 :root {
+  --font-display: "BPG Nino Mtavruli", "Segoe UI", sans-serif;
   --brand: #ea5a35;
   --brand-600: #d14822;
   --brand-50: #fdf1ee;
@@ -231,6 +239,22 @@ p { margin: 6px 0; }
 .card h3 { margin: 0 0 2px; font-size: 14px; }
 .settings-actions { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; }
 .settings-actions button { min-width: 180px; }
+
+/* ---------- display font ---------- */
+.brandname, .tabs button, .step > summary, button, .ghost-btn, .card h3, .brand-group h3,
+.card-t .title, .fj-title, .pill, .drop {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: .01em;
+}
+.tabs button, button, .ghost-btn { font-size: 12.5px; }
+.tabs button.active { font-weight: 700; }
+.step > summary { font-size: 13px; }
+.card-t .title { font-size: 12.5px; }
+.brand-group h3 { font-size: 12px; }
+.pill { font-size: 11.5px; }
+button.big { font-size: 13.5px; }
+.jog button { font-family: "Segoe UI", sans-serif; }
 
 /* ---------- printing (the print window uses its own page) ---------- */
 @media print {
