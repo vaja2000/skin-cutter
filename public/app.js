@@ -1,5 +1,6 @@
 import { importSvg, importDxf, transform, mapShapes, bbox, placeShapes, buildJob, buildTemplate, templateFoldLines, cutLength, arrangePieces } from "/geometry.js"
 import { openPrintTab } from "/print.js"
+import { mountJog } from "/jog.js"
 
 const $ = (id) => document.getElementById(id)
 const NS = "http://www.w3.org/2000/svg"
@@ -619,6 +620,7 @@ $("orient").addEventListener("click", async () => {
 })
 
 // ---------- start ----------
+mountJog($("jog-cut"), (text) => say($("message"), text, "error"))
 api("/api/version").then((v) => ($("version").textContent = v.version ? `v${v.version}` : "")).catch(() => {})
 api("/api/settings").then((s) => {
   settings = s

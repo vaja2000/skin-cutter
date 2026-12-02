@@ -57,6 +57,9 @@
         <label>წინიდან <input type="number" id="offy" step="0.5" min="0" value="5"></label>
       </div>
 
+      <h2>ლაზერის / დანის გადაადგილება</h2>
+      <div id="jog-cut"></div>
+
       <h2>ფურცელი (მმ)</h2>
       <div class="row">
         <label>სიგანე <input type="number" id="paperw" step="1" min="10"></label>
@@ -142,6 +145,13 @@
       </div>
       <label class="check"><input type="checkbox" id="pr-dialog"> Windows-ის ბეჭდვის ფანჯრის ჩვენება</label>
       <p class="muted">„პრინტერის პარამეტრებში“ ერთხელ დააყენე: Media Type — <b>მქრქალი (Matte)</b> ქაღალდი (მაგ. Epson Matte / Archival Matte; არა Glossy), Print Quality — High, Paper Source, <b>Borderless — გამორთული</b> (უკიდეო ბეჭდვა სურათს ადიდებს და ჭრა აღარ დაემთხვევა). Epson ამას დაიმახსოვრებს.</p>
+      <h2>ლაზერი ნიშნულზე</h2>
+      <div class="row">
+        <label>ნიშნული მარჯვენა კიდიდან, მმ <input type="number" id="pr-mark-right" step="1" min="3"></label>
+        <label>წინა კიდიდან, მმ <input type="number" id="pr-mark-front" step="1" min="3"></label>
+      </div>
+      <p class="muted">ფურცელი მიადგი აპარატის მარჯვენა კედელს; ლაზერი კედლიდან ~30 მმ-ზე ახლოს ვერ მიდის, ამიტომ ნიშნული 32 მმ-ზეა.</p>
+      <div id="jog-print"></div>
       <div class="actions">
         <button id="pr-print" class="primary">ბეჭდვა</button>
         <button id="pr-pdf">PDF-ად შენახვა</button>

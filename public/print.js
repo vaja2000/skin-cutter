@@ -3,6 +3,7 @@
 // x to the right, y towards the front. The laser mark sits near the front-right corner and is
 // the origin of the cut, so printer feed offsets do not matter.
 import { bbox, transform, mapShapes, buildJob } from "/geometry.js"
+import { mountJog } from "/jog.js"
 
 const $ = (id) => document.getElementById(id)
 const NS = "http://www.w3.org/2000/svg"
@@ -50,12 +51,19 @@ const sheet = () => {
   return $("pr-orient").value === "wide" ? { w: s.long, h: s.short } : { w: s.short, h: s.long }
 }
 
+// the laser cannot reach the sheet's right edge when the sheet lies against the right-hand wall,
+// so the mark's distance from the right edge comes from the settings (B158: 32 mm)
+const markRight = () => Math.max(3, +(st.settings.markRightMm ?? 32) || 32)
+const markFront = () => Math.max(3, +(st.settings.markFrontMm ?? MARK_FROM_EDGE) || MARK_FROM_EDGE)
+
 const mark = () => {
   const s = sheet()
-  return { x: s.w - MARK_FROM_EDGE, y: s.h - MARK_FROM_EDGE }
+  return { x: s.w - markRight(), y: s.h - markFront() }
 }
 
 const rollerMargin = () => Math.max(0, +(st.settings.rollerMarginMm ?? 8) || 0)
+
+const room = (s) => ({ w: s.w - markRight() - GAP - PRINTER_MARGIN, h: s.h - markFront() - GAP - rollerMargin() })
 
 // the scheme in page coordinates, right and front edges next to the mark
 const schemeOnPage = () => {
@@ -68,17 +76,28 @@ const schemeOnPage = () => {
   return { shapes: mapShapes(shapes, ([x, y]) => [x + x0, y + y0]), box: { x0, y0, w: b.w, h: b.h } }
 }
 
-// pick the rotation that fits the sheet: upright whenever it fits (always on A4 / A3),
-// sideways with the top to the left only when upright does not fit (12 x 18)
-const autoRotate = () => {
+// pick how the sheet goes in and how the scheme is turned so that it fits:
+// the sheet's usual direction first (A4 / A3 upright, 12 x 18 wide), the scheme upright first,
+// then sideways (top to the left), then the other sheet direction
+const autoRotate = (keepOrient = false) => {
   if (!st.template) return
-  const s = sheet()
   const b = bbox(st.template.shapes)
-  const roomW = s.w - MARK_FROM_EDGE - GAP - PRINTER_MARGIN
-  const roomH = s.h - MARK_FROM_EDGE - GAP - rollerMargin()
-  const upright = b.w <= roomW && b.h <= roomH
-  const sideways = b.h <= roomW && b.w <= roomH
-  $("pr-rotate").value = !upright && sideways ? "270" : "0"
+  const key = $("pr-sheet").value
+  const s = SHEETS[key] || SHEETS.s1218
+  const preferred = keepOrient ? $("pr-orient").value : DEFAULT_ORIENT[key] || "wide"
+  const orients = keepOrient ? [preferred] : [preferred, preferred === "wide" ? "tall" : "wide"]
+  for (const o of orients) {
+    const r = room(o === "wide" ? { w: s.long, h: s.short } : { w: s.short, h: s.long })
+    for (const [rot, w, h] of [["0", b.w, b.h], ["270", b.h, b.w]]) {
+      if (w <= r.w && h <= r.h) {
+        $("pr-orient").value = o
+        $("pr-rotate").value = rot
+        return
+      }
+    }
+  }
+  $("pr-orient").value = preferred
+  $("pr-rotate").value = "0"
 }
 
 const problems = (sc) => {
@@ -142,6 +161,7 @@ const draw = () => {
   host.innerHTML = `<svg xmlns="${NS}" id="pr-svg" viewBox="${-pad} ${-pad} ${s.w + 2 * pad} ${s.h + 2 * pad + 6}">
     <rect x="0" y="0" width="${s.w}" height="${s.h}" fill="#fff" stroke="#bbb" stroke-width="0.4"/>
     <rect x="0" y="0" width="${s.w}" height="${rollerMargin()}" fill="rgba(0,0,0,.04)"/>
+    <rect x="${s.w - Math.max(0, markRight() - 2)}" y="0" width="${Math.max(0, markRight() - 2)}" height="${s.h}" fill="rgba(229,57,53,.06)"/>
     ${sheetSvg({ forPrint: false }).replace(/^<svg[^>]*>|<\/svg>$/g, "")}
     <text x="${s.w / 2}" y="${s.h + 5}" font-size="3.5" fill="#888" text-anchor="middle">წინა მხარე (ლაზერი)</text>
   </svg>`
@@ -287,7 +307,7 @@ $("pr-sheet").addEventListener("change", () => {
   draw()
 })
 $("pr-orient").addEventListener("change", () => {
-  autoRotate()
+  autoRotate(true)
   if (st.image) coverScheme()
   draw()
 })
@@ -298,6 +318,16 @@ $("pr-rotate").addEventListener("change", () => {
   draw()
 })
 $("pr-bleed").addEventListener("input", draw)
+for (const [id, key] of [["pr-mark-right", "markRightMm"], ["pr-mark-front", "markFrontMm"]]) {
+  $(id).addEventListener("change", async (e) => {
+    const v = +e.target.value
+    if (!(v >= 3)) return
+    st.settings = await api("/api/settings", { method: "POST", body: { [key]: v } })
+    autoRotate()
+    if (st.image) coverScheme()
+    draw()
+  })
+}
 $("pr-outline").addEventListener("change", draw)
 
 // ---------- print / pdf / cut ----------
@@ -382,6 +412,8 @@ $("pr-cut").addEventListener("click", async () => {
 
 // ---------- start ----------
 
+mountJog($("jog-print"), (text) => say(text, "error"))
+
 export const openPrintTab = async () => {
   try {
     st.settings = await api("/api/settings")
@@ -389,6 +421,8 @@ export const openPrintTab = async () => {
   } catch {
     say("სერვერთან კავშირი ვერ მოხერხდა.", "error")
   }
+  $("pr-mark-right").value = markRight()
+  $("pr-mark-front").value = markFront()
   if (!$("pr-orient").options.length) fillOrient()
   if (!$("pr-printer").options.length) loadPrinters()
   fillTemplates()

@@ -5,7 +5,7 @@ const fs = require("fs")
 const path = require("path")
 const os = require("os")
 const crypto = require("crypto")
-const { execFile } = require("child_process")
+const { spawn } = require("child_process")
 
 const PORT = Number(process.env.PORT ?? 4545)
 const ROOT = __dirname
@@ -14,8 +14,7 @@ const PUBLIC = path.join(ROOT, "public")
 const DATA = process.env.SKIN_CUTTER_DATA || path.join(ROOT, "data")
 const TEMPLATES = path.join(DATA, "templates")
 const SETTINGS = path.join(DATA, "settings.json")
-// PowerShell cannot read inside app.asar, so lib/ is unpacked next to it in the installed app
-const SEND_PS1 = path.join(ROOT, "lib", "send.ps1").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
+// PowerShell cannot read inside app.asar, so lib/ is unpacked next to it in the installed app (see agentPath)
 
 const DEFAULT_SETTINGS = {
   unitsPerMm: 40, // confirmed 2026-12-01: 300 units = 7.5 mm
@@ -30,10 +29,14 @@ const DEFAULT_SETTINGS = {
   // phones lie sideways, 18 Pro = W 164.6 x L 86.8)
   paperWidthMm: 180,
   paperHeightMm: 120,
-  centerOnSheet: true, // place every job in the middle of the sheet
-  rollerMarginMm: 8,
-  frontMarginMm: 1, // auto position: start this far back from the laser cross (the sheet's front edge)
-  rightMarginMm: 1, // auto position: start this far left of the laser cross (the sheet's right edge) // keep this much uncut paper at the front and back so the rollers never lose the sheet
+  centerOnSheet: true, // automatic position at the laser cross (the checkbox keeps its old name)
+  rollerMarginMm: 8, // uncut paper at the back end so the rollers never lose the sheet
+  // printed laser mark: with the sheet pushed against the right-hand wall the laser cross cannot
+  // get closer than 30 mm to the sheet's right edge (measured 2026-12-02), so the mark sits at 32 mm
+  markRightMm: 32,
+  markFrontMm: 6,
+  frontMarginMm: 1, // automatic position: start this far back from the laser cross (the sheet's front edge)
+  rightMarginMm: 1, // automatic position: start this far left of the laser cross (the sheet's right edge)
 }
 
 fs.mkdirSync(TEMPLATES, { recursive: true })
@@ -48,23 +51,64 @@ const readJson = (file, fallback) => {
 
 const getSettings = () => ({ ...DEFAULT_SETTINGS, ...readJson(SETTINGS, {}) })
 
-const runSend = (args) =>
-  new Promise((resolve, reject) => {
-    execFile(
-      "powershell.exe",
-      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", SEND_PS1, ...args],
-      { windowsHide: true, timeout: 120000 },
-      (err, stdout, stderr) => {
-        if (err) return reject(new Error((stderr || err.message).trim()))
-        resolve(stdout.trim())
-      }
-    )
-  })
+// One long-running PowerShell helper (lib/agent.ps1) talks to the cutter. Commands are queued and
+// answered line by line, so the arrow buttons start and stop the machine without delay.
+const agentPath = path.join(ROOT, "lib", "agent.ps1").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
+let agent = null
 
+const startAgent = () => {
+  const proc = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", agentPath], {
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  })
+  const a = { proc, buf: "", waiting: [] }
+  a.ready = new Promise((resolve, reject) => a.waiting.push({ resolve, reject }))
+  proc.stdout.setEncoding("utf8")
+  proc.stdout.on("data", (chunk) => {
+    a.buf += chunk
+    let i
+    while ((i = a.buf.indexOf("\n")) >= 0) {
+      const line = a.buf.slice(0, i).trim()
+      a.buf = a.buf.slice(i + 1)
+      if (!line) continue
+      const w = a.waiting.shift()
+      if (!w) continue
+      if (line.startsWith("OK")) w.resolve(line.slice(3))
+      else w.reject(new Error(line.replace(/^ERR /, "")))
+    }
+  })
+  proc.on("exit", () => {
+    for (const w of a.waiting) w.reject(new Error("agent_exited"))
+    a.waiting = []
+    if (agent === a) agent = null
+  })
+  return a
+}
+
+let queue = Promise.resolve()
+const agentCmd = (cmd) => {
+  const run = async () => {
+    if (!agent) agent = startAgent()
+    const a = agent
+    await a.ready
+    return new Promise((resolve, reject) => {
+      a.waiting.push({ resolve, reject })
+      a.proc.stdin.write(`${cmd}\n`)
+    })
+  }
+  const p = queue.then(run, run)
+  queue = p.catch(() => {})
+  return p
+}
+
+process.on("exit", () => {
+  if (agent) agent.proc.kill()
+})
 // The job is plain ASCII: IN U x,y D x,y ... U0,0 @;
 const JOB_PATTERN = /^[IN UD0-9,@;\-]+$/
 
 let sending = false
+let jogGuard = null
 let statusCache = { at: 0, value: null }
 
 const send = (res, code, body, type = "application/json; charset=utf-8") => {
@@ -112,7 +156,7 @@ const api = async (req, res, url) => {
   if (p === "/api/status" && req.method === "GET") {
     if (Date.now() - statusCache.at > 3000) {
       try {
-        statusCache = { at: Date.now(), value: (await runSend(["-Status"])) === "found" }
+        statusCache = { at: Date.now(), value: (await agentCmd("STATUS")) === "found" }
       } catch {
         statusCache = { at: Date.now(), value: false }
       }
@@ -143,10 +187,36 @@ const api = async (req, res, url) => {
     }
   }
 
+  // arrow buttons: start moving on press, stop on release; the server stops by itself after a few
+  // seconds in case the release never arrives (window closed, mouse left the button ...)
+  if (p === "/api/jog" && req.method === "POST") {
+    if (sending) return send(res, 409, { error: "busy" })
+    const { dir } = await readBody(req)
+    if (![1, 2, 3, 4].includes(dir)) return send(res, 400, { error: "bad_direction" })
+    try {
+      await agentCmd(`JOG ${dir}`)
+      clearTimeout(jogGuard)
+      jogGuard = setTimeout(() => agentCmd("STOP").catch(() => {}), 6000)
+      return send(res, 200, { ok: true })
+    } catch (e) {
+      const msg = String(e.message)
+      return send(res, 500, { error: msg.includes("cutter_not_found") ? "not_connected" : "send_failed", detail: msg })
+    }
+  }
+  if (p === "/api/jog/stop" && req.method === "POST") {
+    clearTimeout(jogGuard)
+    try {
+      await agentCmd("STOP")
+      return send(res, 200, { ok: true })
+    } catch (e) {
+      return send(res, 500, { error: "send_failed", detail: String(e.message) })
+    }
+  }
+
   if (p === "/api/reset" && req.method === "POST") {
     if (sending) return send(res, 409, { error: "busy" })
     try {
-      await runSend(["-Reset"])
+      await agentCmd("RESET")
       return send(res, 200, { ok: true })
     } catch (e) {
       const msg = String(e.message)
@@ -164,7 +234,7 @@ const api = async (req, res, url) => {
     const tmp = path.join(os.tmpdir(), `skin-cutter-${crypto.randomUUID()}.txt`)
     try {
       fs.writeFileSync(tmp, job, "ascii")
-      const out = await runSend(["-Path", tmp])
+      const out = await agentCmd(`SEND ${tmp}`)
       return send(res, 200, { ok: true, result: out, bytes: job.length })
     } catch (e) {
       const msg = String(e.message)
@@ -191,7 +261,7 @@ const api = async (req, res, url) => {
     } catch (e) {
       dirError = String(e.message)
     }
-    return send(res, 200, { data: DATA, templates: TEMPLATES, dirError, files, send: SEND_PS1 })
+    return send(res, 200, { data: DATA, templates: TEMPLATES, dirError, files, agent: agentPath })
   }
 
   if (p === "/api/templates" && req.method === "GET") {
