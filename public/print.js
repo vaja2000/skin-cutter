@@ -68,7 +68,8 @@ const schemeOnPage = () => {
   return { shapes: mapShapes(shapes, ([x, y]) => [x + x0, y + y0]), box: { x0, y0, w: b.w, h: b.h } }
 }
 
-// pick the rotation that fits the sheet (upright first, then sideways with the top to the left)
+// pick the rotation that fits the sheet: upright whenever it fits (always on A4 / A3),
+// sideways with the top to the left only when upright does not fit (12 x 18)
 const autoRotate = () => {
   if (!st.template) return
   const s = sheet()
@@ -251,11 +252,15 @@ $("pr-preview").addEventListener("wheel", (e) => {
 
 // ---------- sheet / scheme controls ----------
 
+// 12 x 18 goes in with the long side across (phones lie sideways, as in the Daqin app);
+// A4 and A3 go in upright (short side across) and phones are printed and cut upright
+const DEFAULT_ORIENT = { s1218: "wide", a4: "tall", a3: "tall" }
+
 const fillOrient = () => {
-  const s = SHEETS[$("pr-sheet").value]
-  const cur = $("pr-orient").value
-  $("pr-orient").innerHTML = `<option value="wide">${s.long / 10} სმ მხარე განივად</option><option value="tall">${s.short / 10} სმ მხარე განივად</option>`
-  $("pr-orient").value = cur || "wide"
+  const key = $("pr-sheet").value
+  const s = SHEETS[key]
+  $("pr-orient").innerHTML = `<option value="wide">${s.long / 10} სმ მხარე განივად</option><option value="tall">${s.short / 10} სმ მხარე განივად (ვერტიკალურად)</option>`
+  $("pr-orient").value = DEFAULT_ORIENT[key] || "wide"
 }
 
 const fillTemplates = () => {
