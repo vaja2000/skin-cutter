@@ -7,14 +7,38 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header>
-  <h1>Skin Cutter <span>IDskin B158</span> <small id="version" class="muted"></small></h1>
-  <nav>
-    <button data-tab="cut" class="active">ჭრა</button>
-    <button data-tab="print">ბეჭდვა</button>
-    <button data-tab="library">ბიბლიოთეკა</button>
-    <button data-tab="editor">ახალი თარგი</button>
-    <button data-tab="settings">პარამეტრები</button>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></symbol>
+    <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/></symbol>
+    <symbol id="i-lib" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-test" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></symbol>
+    <symbol id="i-eject" viewBox="0 0 24 24"><path d="M12 4 4 14h16Z"/><path d="M4 19h16"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5M12 11v6M9 14l3 3 3-3"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></symbol>
+  </defs>
+</svg>
+
+<header class="topbar">
+  <div class="brandmark">
+    <span class="logo"><svg><use href="#i-cut"/></svg></span>
+    <div>
+      <div class="brandname">Skin Cutter</div>
+      <div class="brandsub">IDskin B158 · <span id="version"></span></div>
+    </div>
+  </div>
+  <nav class="tabs">
+    <button data-tab="cut" class="active"><svg><use href="#i-cut"/></svg>ჭრა</button>
+    <button data-tab="print"><svg><use href="#i-print"/></svg>ბეჭდვა</button>
+    <button data-tab="library"><svg><use href="#i-lib"/></svg>ბიბლიოთეკა</button>
+    <button data-tab="editor"><svg><use href="#i-pen"/></svg>ახალი თარგი</button>
+    <button data-tab="settings"><svg><use href="#i-gear"/></svg>პარამეტრები</button>
   </nav>
   <div id="status" class="pill">…</div>
 </header>
@@ -23,266 +47,289 @@
   <!-- CUT -->
   <section id="tab-cut" class="tab active">
     <aside class="panel">
-      <h2>ფაილი</h2>
-      <label class="file">SVG ან DXF ფაილის გახსნა
-        <input type="file" id="file" accept=".svg,.dxf">
-      </label>
-      <p id="file-info" class="muted">ფაილი არ არის გახსნილი</p>
+      <div class="panel-scroll">
+        <details class="step" open>
+          <summary><span class="num">1</span>ფაილი და ზომა</summary>
+          <label class="drop"><svg><use href="#i-file"/></svg><span>SVG ან DXF ფაილის გახსნა</span><input type="file" id="file" accept=".svg,.dxf"></label>
+          <p id="file-info" class="muted small">ფაილი არ არის გახსნილი</p>
+          <div class="grid2">
+            <label>სიგანე, მმ<input type="number" id="width" step="0.1" min="1"></label>
+            <label>სიმაღლე, მმ<input type="number" id="height" step="0.1" min="1"></label>
+          </div>
+          <div class="between">
+            <label class="check"><input type="checkbox" id="lock" checked> პროპორცია</label>
+            <button id="original" class="link">ორიგინალი ზომა</button>
+          </div>
+          <div class="grid2">
+            <label>შემობრუნება
+              <select id="rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
+            </label>
+            <label class="check pad-top"><input type="checkbox" id="mirror"> სარკე</label>
+          </div>
+          <button id="arrange" class="ghost wide" title="ცალკეულ ნაჭრებს (მაგ. Split Full Wrap) ფურცელზე ისე ალაგებს, რომ გორგოლაჭების მარაგით ჩაეტიოს">ნაწილების განლაგება ფურცელზე</button>
+        </details>
 
-      <h2>ზომა (მმ)</h2>
-      <div class="row">
-        <label>სიგანე <input type="number" id="width" step="0.1" min="1"></label>
-        <label>სიმაღლე <input type="number" id="height" step="0.1" min="1"></label>
-      </div>
-      <div class="row">
-        <label class="check"><input type="checkbox" id="lock" checked> პროპორციის შენარჩუნება</label>
-        <button id="original" class="link">ორიგინალი ზომა</button>
-      </div>
+        <details class="step" open>
+          <summary><span class="num">2</span>ფურცელი და პოზიცია</summary>
+          <div class="grid2">
+            <label>ფურცლის სიგანე<input type="number" id="paperw" step="1" min="10"></label>
+            <label>სიღრმე<input type="number" id="paperh" step="1" min="10"></label>
+          </div>
+          <label class="check"><input type="checkbox" id="center" checked> ავტომატურად ლაზერის ჯვართან</label>
+          <div class="grid2">
+            <label>ჯვრიდან მარცხნივ<input type="number" id="offx" step="0.5" min="0" value="5"></label>
+            <label>ჯვრიდან უკან<input type="number" id="offy" step="0.5" min="0" value="5"></label>
+          </div>
+        </details>
 
-      <h2>შემობრუნება</h2>
-      <div class="row">
-        <select id="rotate">
-          <option value="0">0°</option><option value="90">90°</option>
-          <option value="180">180°</option><option value="270">270°</option>
-        </select>
-        <label class="check"><input type="checkbox" id="mirror"> სარკე</label>
+        <details class="step">
+          <summary><span class="num">3</span>თარგად შენახვა</summary>
+          <div class="grid2">
+            <label>ბრენდი<input id="save-brand" placeholder="Apple"></label>
+            <label>მოდელი<input id="save-model" placeholder="iPhone 15 Pro"></label>
+          </div>
+          <div class="grid2">
+            <label>ტიპი
+              <select id="save-kind"><option value="phone">ტელეფონი</option><option value="tablet">პლანშეტი</option><option value="laptop">ლეპტოპი</option><option value="watch">საათი</option><option value="other">სხვა</option></select>
+            </label>
+            <button id="save" class="ghost pad-top">შენახვა</button>
+          </div>
+        </details>
       </div>
-      <button id="arrange" class="wide-btn">ნაწილების განლაგება ფურცელზე</button>
-      <p class="muted">ცალკეულ ნაჭრებს (მაგ. Split Full Wrap) ისე ალაგებს, რომ ფურცელზე გორგოლაჭების მარაგით ჩაეტიოს.</p>
-
-      <h2>პოზიცია (ლაზერის ჯვრიდან, მმ)</h2>
-      <label class="check"><input type="checkbox" id="center" checked> ავტომატურად: ლაზერის ჯვართან (მარჯვენა და წინა კიდე)</label>
-      <div class="row">
-        <label>მარცხნივ <input type="number" id="offx" step="0.5" min="0" value="5"></label>
-        <label>წინიდან <input type="number" id="offy" step="0.5" min="0" value="5"></label>
-      </div>
-
-      <h2>ლაზერის / დანის გადაადგილება</h2>
-      <div id="jog-cut"></div>
-
-      <h2>ფურცელი (მმ)</h2>
-      <div class="row">
-        <label>სიგანე <input type="number" id="paperw" step="1" min="10"></label>
-        <label>სიღრმე <input type="number" id="paperh" step="1" min="10"></label>
-      </div>
-
-      <div class="actions">
-        <button id="cut" class="primary">ჭრა</button>
-        <button id="test">საცდელი ჭრა 10×10 მმ</button>
-        <button id="feed">ფურცლის გამოგდება</button>
-        <button id="reset" title="იგივე, რაც Daqin-ის „Reset“; ჭრის წინ ავტომატურადაც კეთდება">აპარატის რესეტი</button>
-      </div>
-
-      <h2>თარგად შენახვა</h2>
-      <div class="row">
-        <label>ბრენდი <input id="save-brand" placeholder="Apple"></label>
-        <label>მოდელი <input id="save-model" placeholder="iPhone 15 Pro"></label>
-      </div>
-      <div class="row">
-        <select id="save-kind">
-          <option value="phone">ტელეფონი</option><option value="tablet">პლანშეტი</option>
-          <option value="laptop">ლეპტოპი</option><option value="watch">საათი</option><option value="other">სხვა</option>
-        </select>
-        <button id="save">შენახვა</button>
+      <div class="panel-actions">
+        <button id="cut" class="primary big"><svg><use href="#i-cut"/></svg>ჭრა</button>
+        <div class="icon-row">
+          <button id="test" class="ghost" title="საცდელი ჭრა 10×10 მმ"><svg><use href="#i-test"/></svg>ტესტი</button>
+          <button id="feed" class="ghost" title="ფურცლის გამოგდება"><svg><use href="#i-eject"/></svg>გამოგდება</button>
+          <button id="reset" class="ghost" title="იგივე, რაც Daqin-ის „Reset“; ჭრის წინ ავტომატურადაც კეთდება"><svg><use href="#i-reset"/></svg>რესეტი</button>
+        </div>
+        <p id="message" class="message"></p>
       </div>
     </aside>
 
     <div class="stage">
       <svg id="preview" xmlns="http://www.w3.org/2000/svg"></svg>
-      <p id="preview-info" class="muted"></p>
-      <p id="message" class="message"></p>
+      <div class="stage-foot"><p id="preview-info" class="muted"></p></div>
+      <div class="floating-jog"><div class="fj-title"><svg><use href="#i-target"/></svg>ლაზერი</div><div id="jog-cut"></div></div>
     </div>
   </section>
 
   <!-- PRINT -->
   <section id="tab-print" class="tab">
     <aside class="panel">
-      <h2>1. ქაღალდი</h2>
-      <div class="row">
-        <select id="pr-sheet">
-          <option value="s1218">12 × 18 სმ</option>
-          <option value="a5">A5 — A4-ის ნახევარი (14.8 × 21 სმ)</option>
-          <option value="a4">A4 (21 × 29.7 სმ)</option>
-          <option value="a3">A3 (29.7 × 42 სმ)</option>
-        </select>
-        <select id="pr-orient"></select>
-      </div>
-      <p class="muted">„განივად“ — ის მხარე, რომელიც ჭრის აპარატში მარცხნიდან მარჯვნივ დევს.</p>
+      <div class="panel-scroll">
+        <details class="step" open>
+          <summary><span class="num">1</span>ქაღალდი</summary>
+          <select id="pr-sheet">
+            <option value="s1218">12 × 18 სმ</option>
+            <option value="a5">A5 — A4-ის ნახევარი (14.8 × 21 სმ)</option>
+            <option value="a4">A4 (21 × 29.7 სმ)</option>
+            <option value="a3">A3 (29.7 × 42 სმ)</option>
+          </select>
+          <select id="pr-orient"></select>
+        </details>
 
-      <h2>2. სქემა</h2>
-      <input id="pr-search" placeholder="ძებნა: მოდელი">
-      <select id="pr-template" size="6" class="list"></select>
-      <div class="row">
-        <label>შემობრუნება
-          <select id="pr-rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
-        </label>
-      </div>
+        <details class="step" open>
+          <summary><span class="num">2</span>სქემა</summary>
+          <div class="search"><svg><use href="#i-search"/></svg><input id="pr-search" placeholder="ძებნა: მოდელი"></div>
+          <select id="pr-template" size="5" class="list"></select>
+          <label class="inline">შემობრუნება
+            <select id="pr-rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
+          </label>
+        </details>
 
-      <h2>3. ფოტო</h2>
-      <label class="file">ფოტოს არჩევა (JPG, PNG…)
-        <input type="file" id="pr-file" accept="image/*">
-      </label>
-      <p id="pr-file-info" class="muted">ფოტო არ არის არჩეული</p>
-      <div class="row">
-        <label>სიგანე, მმ <input type="number" id="pr-size" step="0.5" min="1"></label>
-        <button id="pr-zoom-out" title="შემცირება">−</button>
-        <button id="pr-zoom-in" title="გადიდება">+</button>
-      </div>
-      <div class="row">
-        <button id="pr-cover">სქემის დაფარვა</button>
-        <button id="pr-turn">ფოტოს შემობრუნება 90°</button>
-      </div>
-      <p class="muted">გადახედვაზე ფოტო მაუსით გადაწიე, ბორბლით გაზარდე/შეამცირე.</p>
-      <div class="row">
-        <label>კიდეს გარეთ (bleed), მმ <input type="number" id="pr-bleed" step="0.5" min="0" value="1.5"></label>
-      </div>
-      <label class="check"><input type="checkbox" id="pr-outline"> კონტურის ღია ხაზის დაბეჭდვაც</label>
+        <details class="step" open>
+          <summary><span class="num">3</span>ფოტო</summary>
+          <label class="drop"><svg><use href="#i-image"/></svg><span>ფოტოს არჩევა</span><input type="file" id="pr-file" accept="image/*"></label>
+          <p id="pr-file-info" class="muted small">ფოტო არ არის არჩეული</p>
+          <div class="size-row">
+            <label>სიგანე, მმ<input type="number" id="pr-size" step="0.5" min="1"></label>
+            <button id="pr-zoom-out" class="ghost sq" title="შემცირება">−</button>
+            <button id="pr-zoom-in" class="ghost sq" title="გადიდება">+</button>
+          </div>
+          <div class="grid2">
+            <button id="pr-cover" class="ghost">სქემის დაფარვა</button>
+            <button id="pr-turn" class="ghost">შემობრუნება 90°</button>
+          </div>
+          <div class="grid2">
+            <label>bleed, მმ<input type="number" id="pr-bleed" step="0.5" min="0" value="1.5"></label>
+            <label class="check pad-top"><input type="checkbox" id="pr-outline"> კონტურის ხაზი</label>
+          </div>
+          <p class="muted small">ფოტო გადახედვაზე მაუსით გადაწიე, ბორბლით გაზარდე.</p>
+        </details>
 
-      <h2>4. ბეჭდვა და ჭრა</h2>
-      <label>პრინტერი <select id="pr-printer"></select></label>
-      <div class="row">
-        <label>ასლები <input type="number" id="pr-copies" min="1" max="50" value="1"></label>
-        <button id="pr-prefs" title="Epson-ის ფანჯარა: Media Type, Print Quality, Paper Source, Borderless">პრინტერის პარამეტრები</button>
+        <details class="step">
+          <summary><span class="num">4</span>პრინტერი</summary>
+          <label>პრინტერი<select id="pr-printer"></select></label>
+          <div class="grid2">
+            <label>ასლები<input type="number" id="pr-copies" min="1" max="50" value="1"></label>
+            <button id="pr-prefs" class="ghost pad-top" title="Epson-ის ფანჯარა: Media Type, Print Quality, Paper Source, Borderless">Epson-ის პარამეტრები</button>
+          </div>
+          <label class="check"><input type="checkbox" id="pr-dialog"> Windows-ის ბეჭდვის ფანჯრის ჩვენება</label>
+          <p class="tip">Epson-ში ერთხელ: <b>Epson Matte</b>, Quality <b>High</b>, Bidirectional — გამორთული, <b>Borderless — გამორთული</b>.</p>
+        </details>
+
+        <details class="step">
+          <summary><span class="num">5</span>ნიშნული</summary>
+          <div class="grid2">
+            <label>მარჯვენა კიდიდან<input type="number" id="pr-mark-right" step="1" min="3"></label>
+            <label>წინა კიდიდან<input type="number" id="pr-mark-front" step="1" min="3"></label>
+          </div>
+          <p class="muted small">ფურცელი მიადგი მარჯვენა კედელს; ლაზერი კედლიდან ~30 მმ-ზე ახლოს ვერ მიდის.</p>
+        </details>
       </div>
-      <label class="check"><input type="checkbox" id="pr-dialog"> Windows-ის ბეჭდვის ფანჯრის ჩვენება</label>
-      <p class="muted">„პრინტერის პარამეტრებში“ ერთხელ დააყენე: Media Type — <b>მქრქალი (Matte)</b> ქაღალდი (მაგ. Epson Matte / Archival Matte; არა Glossy), Print Quality — High, Paper Source, <b>Borderless — გამორთული</b> (უკიდეო ბეჭდვა სურათს ადიდებს და ჭრა აღარ დაემთხვევა). Epson ამას დაიმახსოვრებს.</p>
-      <h2>ლაზერი ნიშნულზე</h2>
-      <div class="row">
-        <label>ნიშნული მარჯვენა კიდიდან, მმ <input type="number" id="pr-mark-right" step="1" min="3"></label>
-        <label>წინა კიდიდან, მმ <input type="number" id="pr-mark-front" step="1" min="3"></label>
+      <div class="panel-actions">
+        <div class="grid2">
+          <button id="pr-print" class="primary big"><svg><use href="#i-print"/></svg>ბეჭდვა</button>
+          <button id="pr-cut" class="primary big alt"><svg><use href="#i-cut"/></svg>ჭრა ნიშნულიდან</button>
+        </div>
+        <button id="pr-pdf" class="ghost wide"><svg><use href="#i-pdf"/></svg>PDF-ად შენახვა</button>
+        <p id="pr-message" class="message"></p>
       </div>
-      <p class="muted">ფურცელი მიადგი აპარატის მარჯვენა კედელს; ლაზერი კედლიდან ~30 მმ-ზე ახლოს ვერ მიდის, ამიტომ ნიშნული 32 მმ-ზეა.</p>
-      <div id="jog-print"></div>
-      <div class="actions">
-        <button id="pr-print" class="primary">ბეჭდვა</button>
-        <button id="pr-pdf">PDF-ად შენახვა</button>
-        <button id="pr-cut">ჭრა ნიშნულიდან</button>
-      </div>
-      <p class="muted">დაბეჭდილი ფურცელი ჩადე ჭრის აპარატში, ლაზერის ჯვარი დაუმიზნე დაბეჭდილ ნიშნულს და დააჭირე „ჭრა ნიშნულიდან“.</p>
-      <p id="pr-message" class="message"></p>
     </aside>
     <div class="stage">
       <div id="pr-preview" class="pr-preview"></div>
-      <p id="pr-info" class="muted"></p>
+      <div class="stage-foot"><p id="pr-info" class="muted"></p></div>
+      <div class="floating-jog"><div class="fj-title"><svg><use href="#i-target"/></svg>ლაზერი ნიშნულზე</div><div id="jog-print"></div></div>
     </div>
   </section>
 
   <!-- LIBRARY -->
   <section id="tab-library" class="tab">
-    <div class="panel wide">
-      <div class="row">
-        <input id="search" placeholder="ძებნა: ბრენდი ან მოდელი">
-        <select id="filter-kind">
+    <div class="library-page">
+      <div class="lib-toolbar">
+        <div class="search grow"><svg><use href="#i-search"/></svg><input id="search" placeholder="ძებნა: ბრენდი ან მოდელი"></div>
+        <select id="filter-kind" class="chips-select">
           <option value="">ყველა</option><option value="phone">ტელეფონი</option><option value="tablet">პლანშეტი</option>
           <option value="laptop">ლეპტოპი</option><option value="watch">საათი</option><option value="other">სხვა</option>
         </select>
-        <button id="export">ბიბლიოთეკის ექსპორტი</button>
-        <label class="file small">იმპორტი<input type="file" id="import" accept=".json"></label>
+        <div id="kind-chips" class="chips"></div>
+        <button id="export" class="ghost">ექსპორტი</button>
+        <label class="ghost-btn">იმპორტი<input type="file" id="import" accept=".json" hidden></label>
       </div>
       <p id="lib-message" class="message"></p>
-      <div id="library" class="grid"></div>
+      <div id="library"></div>
     </div>
   </section>
 
   <!-- EDITOR -->
   <section id="tab-editor" class="tab">
     <aside class="panel">
-      <h2>მოწყობილობა</h2>
-      <div class="row">
-        <label>ბრენდი <input id="ed-brand"></label>
-        <label>მოდელი <input id="ed-model"></label>
-      </div>
-      <select id="ed-kind">
-        <option value="phone">ტელეფონი</option><option value="tablet">პლანშეტი</option>
-        <option value="laptop">ლეპტოპი</option><option value="watch">საათი</option><option value="other">სხვა</option>
-      </select>
+      <div class="panel-scroll">
+        <details class="step" open>
+          <summary><span class="num">1</span>მოწყობილობა</summary>
+          <div class="grid2">
+            <label>ბრენდი<input id="ed-brand"></label>
+            <label>მოდელი<input id="ed-model"></label>
+          </div>
+          <label>ტიპი<select id="ed-kind"><option value="phone">ტელეფონი</option><option value="tablet">პლანშეტი</option><option value="laptop">ლეპტოპი</option><option value="watch">საათი</option><option value="other">სხვა</option></select></label>
+        </details>
 
-      <h2>ზურგის ზომა (მმ)</h2>
-      <div class="row">
-        <label>სიგანე <input type="number" id="ed-width" step="0.1" value="71.5"></label>
-        <label>სიმაღლე <input type="number" id="ed-height" step="0.1" value="146.6"></label>
-        <label>კუთხის რადიუსი <input type="number" id="ed-radius" step="0.1" value="10"></label>
-      </div>
-      <label>კიდეებიდან დაშორება <input type="number" id="ed-margin" step="0.1" value="0"></label>
-      <p class="muted">სკინი ამდენით პატარა იქნება ყველა მხრიდან (მაგ. 0.3), რომ კიდეზე არ აიწიოს.</p>
+        <details class="step" open>
+          <summary><span class="num">2</span>ზურგის ზომა, მმ</summary>
+          <div class="grid3">
+            <label>სიგანე<input type="number" id="ed-width" step="0.1" value="71.5"></label>
+            <label>სიმაღლე<input type="number" id="ed-height" step="0.1" value="146.6"></label>
+            <label>რადიუსი<input type="number" id="ed-radius" step="0.1" value="10"></label>
+          </div>
+          <label>კიდეებიდან დაშორება<input type="number" id="ed-margin" step="0.1" value="0"></label>
+          <p class="muted small">სკინი ამდენით პატარა იქნება ყველა მხრიდან (მაგ. 0.3).</p>
+        </details>
 
-      <h2>გვერდითი ზოლები (All Inclusive)</h2>
-      <label class="check"><input type="checkbox" id="ed-wrap"> ჩართვა</label>
-      <div id="wrap-fields" class="row">
-        <label>სისქე / ზოლის სიგანე <input type="number" id="ed-thick" step="0.1" value="8"></label>
-        <label>კუთხის დამატებითი ამოჭრა <input type="number" id="ed-relief" step="0.1" value="0"></label>
-        <div class="sides">
-          <label class="check"><input type="checkbox" id="ed-side-top" checked> ზედა</label>
-          <label class="check"><input type="checkbox" id="ed-side-bottom" checked> ქვედა</label>
-          <label class="check"><input type="checkbox" id="ed-side-left" checked> მარცხენა</label>
-          <label class="check"><input type="checkbox" id="ed-side-right" checked> მარჯვენა</label>
+        <details class="step">
+          <summary><span class="num">3</span>გვერდითი ზოლები</summary>
+          <label class="check"><input type="checkbox" id="ed-wrap"> ჩართვა (All Inclusive)</label>
+          <div id="wrap-fields">
+            <div class="grid2">
+              <label>ზოლის სიგანე<input type="number" id="ed-thick" step="0.1" value="8"></label>
+              <label>კუთხის ამოჭრა<input type="number" id="ed-relief" step="0.1" value="0"></label>
+            </div>
+            <div class="sides">
+              <label class="check"><input type="checkbox" id="ed-side-top" checked> ზედა</label>
+              <label class="check"><input type="checkbox" id="ed-side-bottom" checked> ქვედა</label>
+              <label class="check"><input type="checkbox" id="ed-side-left" checked> მარცხენა</label>
+              <label class="check"><input type="checkbox" id="ed-side-right" checked> მარჯვენა</label>
+            </div>
+          </div>
+        </details>
+
+        <details class="step" open>
+          <summary><span class="num">4</span>ხვრელები</summary>
+          <p class="muted small">ზურგზე — ცენტრი ზედა მარცხენა კუთხიდან (X მარჯვნივ, Y ქვემოთ). გვერდზე — პოზიცია გვერდის გასწვრივ.</p>
+          <div id="holes"></div>
+          <div class="grid3">
+            <button id="add-circle" class="ghost">+ წრე</button>
+            <button id="add-rect" class="ghost">+ მართკუთხ.</button>
+            <button id="add-button" class="ghost">+ ღილაკი</button>
+          </div>
+        </details>
+
+        <details class="step">
+          <summary><span class="num">5</span>შესწორება და შენიშვნა</summary>
+          <div class="grid2">
+            <label>ხვრელები X (+ მარჯვნივ)<input type="number" id="ed-dx" step="0.1" value="0"></label>
+            <label>ხვრელები Y (+ ქვემოთ)<input type="number" id="ed-dy" step="0.1" value="0"></label>
+          </div>
+          <label>შენიშვნა<textarea id="ed-notes" rows="2"></textarea></label>
+        </details>
+      </div>
+      <div class="panel-actions">
+        <button id="ed-save" class="primary big">ბიბლიოთეკაში შენახვა</button>
+        <div class="grid2">
+          <button id="ed-use" class="ghost">ჭრაზე გადატანა</button>
+          <button id="ed-new" class="ghost">ახალი</button>
         </div>
+        <p id="ed-message" class="message"></p>
       </div>
-
-      <h2>ხვრელები</h2>
-      <p class="muted">ზურგზე — ცენტრი მოწყობილობის ზედა მარცხენა კუთხიდან (X მარჯვნივ, Y ქვემოთ). გვერდზე — პოზიცია ამ გვერდის გასწვრივ (ზედა / მარცხენა კუთხიდან).</p>
-      <div id="holes"></div>
-      <div class="row">
-        <button id="add-circle">+ წრე</button>
-        <button id="add-rect">+ მართკუთხედი</button>
-        <button id="add-button">+ ღილაკი გვერდზე</button>
-      </div>
-
-      <h2>ხვრელების გადაწევა <span class="muted">(საცდელი ჭრის შემდეგ)</span></h2>
-      <div class="row">
-        <label>X (მარჯვნივ +) <input type="number" id="ed-dx" step="0.1" value="0"></label>
-        <label>Y (ქვემოთ +) <input type="number" id="ed-dy" step="0.1" value="0"></label>
-      </div>
-
-      <h2>შენიშვნა</h2>
-      <textarea id="ed-notes" rows="2"></textarea>
-
-      <div class="actions">
-        <button id="ed-save" class="primary">ბიბლიოთეკაში შენახვა</button>
-        <button id="ed-use">ჭრაზე გადატანა</button>
-        <button id="ed-new">ახალი</button>
-      </div>
-      <p id="ed-message" class="message"></p>
     </aside>
     <div class="stage">
       <svg id="ed-preview" xmlns="http://www.w3.org/2000/svg"></svg>
-      <p id="ed-info" class="muted"></p>
-      <p class="muted">მოწყობილობა ნაჩვენებია უკანა მხრიდან, ისე როგორც მასზე სკინი დაეკვრება. წყვეტილი ხაზი — მოკეცვის ადგილი (არ იჭრება). ხვრელზე დაჭერა მის ველებს აჩვენებს.</p>
+      <div class="stage-foot">
+        <p id="ed-info" class="muted"></p>
+        <p class="muted small">ზურგიდან ნაჩვენები. წყვეტილი ხაზი — მოკეცვის ადგილი (არ იჭრება). ხვრელზე დაჭერა მის ველებს აჩვენებს.</p>
+      </div>
     </div>
   </section>
 
   <!-- SETTINGS -->
   <section id="tab-settings" class="tab">
-    <div class="panel wide narrow">
-      <h2>ჭრა</h2>
-      <label>კონტურის დახურვის გადაჭრა, მმ <input type="number" id="set-overcut" step="0.1" min="0"></label>
-      <p class="muted">დანა კონტურის ბოლოს ამდენით გადაჭრის საწყის წერტილს, რომ კუთხე ბოლომდე მოიჭრას (Daqin-ში „Close Compensate“).</p>
-      <label>ერთეული 1 მმ-ზე <input type="number" id="set-units" step="1" min="1"></label>
-      <p class="muted">B158-ზე დადასტურებულია 40. შეცვალე მხოლოდ მაშინ, თუ 100 მმ ზუსტად 100 მმ-ად არ იჭრება.</p>
-
-      <label>დაშორება მარჯვენა კიდიდან, მმ <input type="number" id="set-right" step="0.5" min="0"></label>
-      <p class="muted">ავტომატური პოზიციისას ჭრა ლაზერის ჯვრიდან (ფურცლის მარჯვენა კიდიდან) ამდენით მარცხნივ იწყება.</p>
-      <label>დაშორება წინა კიდიდან, მმ <input type="number" id="set-front" step="0.5" min="0"></label>
-      <label>გორგოლაჭების მარაგი ფურცლის უკანა ბოლოში, მმ <input type="number" id="set-roller" step="0.5" min="0"></label>
-      <p class="muted">ფურცლის უკანა კიდიდან ამდენი არ იჭრება, რომ ფურცელი გორგოლაჭებიდან არ გამოვარდეს (B158, 12×18 სმ ფურცელი: ~8 მმ).</p>
-
-      <h2>ჭრის კორექცია (ლაზერი ↔ დანა)</h2>
-      <div class="row">
-        <label>წინ / უკან, მმ <input type="number" id="set-off-back" step="0.1"></label>
-        <label>მარცხნივ / მარჯვნივ, მმ <input type="number" id="set-off-left" step="0.1"></label>
+    <div class="settings-page">
+      <div class="card">
+        <h3>ჭრა</h3>
+        <label>კონტურის დახურვის გადაჭრა, მმ<input type="number" id="set-overcut" step="0.1" min="0"></label>
+        <p class="muted small">დანა კონტურის ბოლოს ამდენით გადაჭრის საწყის წერტილს (Daqin: „Close Compensate“).</p>
+        <label>ერთეული 1 მმ-ზე<input type="number" id="set-units" step="1" min="1"></label>
+        <p class="muted small">B158: 40. შეცვალე მხოლოდ თუ 100 მმ ზუსტად 100 მმ-ად არ იჭრება.</p>
       </div>
-      <p class="muted">თუ დაბეჭდილზე ამოჭრისას ერთ მხარეს მეტი ზოლი რჩება: <b>წინ / უკან</b> — უარყოფითი რიცხვი ჭრას წინა კიდისკენ (ქვემოთ) წაიღებს, დადებითი — უკან; <b>მარცხნივ / მარჯვნივ</b> — დადებითი მარცხნივ, უარყოფითი მარჯვნივ. მოქმედებს ყველა ჭრაზე.</p>
-
-      <h2>ღერძები</h2>
-      <label class="check"><input type="checkbox" id="set-swap"> X და Y ღერძების გაცვლა</label>
-      <label class="check"><input type="checkbox" id="set-invx"> X-ის შებრუნება</label>
-      <label class="check"><input type="checkbox" id="set-invy"> Y-ის შებრუნება</label>
-      <p class="muted">„ორიენტაციის ტესტი“ ამოჭრის ასო L-ს: გრძელი ხაზი (30 მმ) ლაზერის ჯვრიდან მარცხნივ, წინა კიდის გასწვრივ, მოკლე (10 მმ) — უკან. თუ სხვაგვარად ამოიჭრა, შეცვალე ჩამრთველები და გაიმეორე.</p>
-      <div class="actions">
-        <button id="orient">ორიენტაციის ტესტი</button>
-        <button id="set-save" class="primary">შენახვა</button>
+      <div class="card">
+        <h3>ფურცელი</h3>
+        <div class="grid2">
+          <label>დაშორება მარჯვენა კიდიდან<input type="number" id="set-right" step="0.5" min="0"></label>
+          <label>დაშორება წინა კიდიდან<input type="number" id="set-front" step="0.5" min="0"></label>
+        </div>
+        <label>გორგოლაჭების მარაგი უკანა ბოლოში, მმ<input type="number" id="set-roller" step="0.5" min="0"></label>
+        <p class="muted small">ფურცლის უკანა კიდიდან ამდენი არ იჭრება, რომ ფურცელი გორგოლაჭებიდან არ გამოვარდეს.</p>
       </div>
-      <p id="set-message" class="message"></p>
+      <div class="card">
+        <h3>ჭრის კორექცია (ლაზერი ↔ დანა)</h3>
+        <div class="grid2">
+          <label>წინ / უკან, მმ<input type="number" id="set-off-back" step="0.1"></label>
+          <label>მარცხნივ / მარჯვნივ, მმ<input type="number" id="set-off-left" step="0.1"></label>
+        </div>
+        <p class="muted small"><b>წინ / უკან</b>: უარყოფითი — ჭრა წინა კიდისკენ, დადებითი — უკან. <b>მარცხნივ / მარჯვნივ</b>: დადებითი — მარცხნივ, უარყოფითი — მარჯვნივ. მოქმედებს ყველა ჭრაზე.</p>
+      </div>
+      <div class="card">
+        <h3>ღერძები</h3>
+        <label class="check"><input type="checkbox" id="set-swap"> X და Y ღერძების გაცვლა</label>
+        <label class="check"><input type="checkbox" id="set-invx"> X-ის შებრუნება</label>
+        <label class="check"><input type="checkbox" id="set-invy"> Y-ის შებრუნება</label>
+        <p class="muted small">„ორიენტაციის ტესტი“: L ფორმა — 30 მმ ჯვრიდან მარცხნივ, 10 მმ უკან.</p>
+        <button id="orient" class="ghost">ორიენტაციის ტესტი</button>
+      </div>
+      <div class="settings-actions">
+        <button id="set-save" class="primary big">შენახვა</button>
+        <p id="set-message" class="message"></p>
+      </div>
     </div>
   </section>
 </main>

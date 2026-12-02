@@ -146,7 +146,7 @@ const sheetSvg = ({ forPrint }) => {
     </mask></defs><g mask="url(#skin)">${imageMarkup(href)}</g>`
   }
   if (sc && (outlineLine || !forPrint)) {
-    body += `<path d="${pathD(sc.shapes)}" fill="none" stroke="${forPrint ? "#999" : "#6900ff"}" stroke-width="${forPrint ? 0.1 : 0.3}"/>`
+    body += `<path d="${pathD(sc.shapes)}" fill="none" stroke="${forPrint ? "#999" : "#ea5a35"}" stroke-width="${forPrint ? 0.1 : 0.3}"/>`
   }
   body += markMarkup()
   if (forPrint) {
@@ -426,6 +426,24 @@ export const openPrintTab = async () => {
   $("pr-mark-front").value = markFront()
   if (!$("pr-orient").options.length) fillOrient()
   if (!$("pr-printer").options.length) loadPrinters()
-  fillTemplates()
+  if (st.pendingId) {
+    $("pr-search").value = ""
+    fillTemplates()
+    $("pr-template").value = st.pendingId
+    chooseTemplate(st.pendingId)
+    st.pendingId = null
+  } else fillTemplates()
   draw()
+}
+
+// opened from the library's "print" button: the tab loads its data, then picks this scheme
+export const selectForPrint = (id) => {
+  st.pendingId = id
+  if (st.templates.some((t) => t.id === id)) {
+    $("pr-search").value = ""
+    fillTemplates()
+    $("pr-template").value = id
+    chooseTemplate(id)
+    st.pendingId = null
+  }
 }

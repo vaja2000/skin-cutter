@@ -1,5 +1,5 @@
 import { importSvg, importDxf, transform, mapShapes, bbox, placeShapes, buildJob, buildTemplate, templateFoldLines, cutLength, arrangePieces } from "/geometry.js"
-import { openPrintTab } from "/print.js"
+import { openPrintTab, selectForPrint } from "/print.js"
 import { mountJog } from "/jog.js"
 
 const $ = (id) => document.getElementById(id)
@@ -319,26 +319,56 @@ const loadLibrary = async () => {
   renderLibrary()
 }
 
+// kind filter as chips (the hidden select keeps the value)
+const renderKindChips = () => {
+  const cur = $("filter-kind").value
+  const counts = library.reduce((m, t) => ((m[t.kind] = (m[t.kind] || 0) + 1), m), {})
+  const kinds = [["", "ყველა"], ...Object.entries(KIND).filter(([k]) => counts[k])]
+  $("kind-chips").innerHTML = kinds
+    .map(([k, l]) => `<button data-kind="${k}" class="${k === cur ? "on" : ""}">${l}${k ? ` ${counts[k]}` : ""}</button>`)
+    .join("")
+}
+$("kind-chips").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-kind]")
+  if (!b) return
+  $("filter-kind").value = b.dataset.kind
+  renderLibrary()
+})
+
+const card = (t) => {
+  const b = bbox(t.shapes)
+  return `<div class="card-t">
+    <div class="thumb">${thumb(t.shapes)}</div>
+    <div class="body">
+      <div class="title">${esc(t.model)}</div>
+      <div class="meta"><span class="badge">${KIND[t.kind] || ""}</span><span class="badge">${fmt(b.w)} × ${fmt(b.h)} მმ</span></div>
+      <div class="acts">
+        <button data-act="use" data-id="${t.id}" class="primary" title="ჭრის ჩანართში გახსნა">ჭრა</button>
+        <button data-act="print" data-id="${t.id}" title="ბეჭდვის ჩანართში გახსნა">ბეჭდვა</button>
+        ${t.params ? `<button data-act="edit" data-id="${t.id}" title="რედაქტირება">✎</button>` : ""}
+        <button data-act="del" data-id="${t.id}" class="danger" title="წაშლა">✕</button>
+      </div>
+    </div>
+  </div>`
+}
+
 const renderLibrary = () => {
+  renderKindChips()
   const q = $("search").value.trim().toLowerCase()
   const kind = $("filter-kind").value
   const items = library.filter((t) => (!kind || t.kind === kind) && `${t.brand} ${t.model}`.toLowerCase().includes(q))
-  $("library").innerHTML = items.length
-    ? items
-        .map((t) => {
-          const b = bbox(t.shapes)
-          return `<div class="card">
-            ${thumb(t.shapes)}
-            <div><b>${esc(t.brand)} ${esc(t.model)}</b><br><span class="muted">${KIND[t.kind] || ""} · ${fmt(b.w)} × ${fmt(b.h)} მმ</span></div>
-            <div class="row">
-              <button data-act="use" data-id="${t.id}" class="primary">ჭრა</button>
-              ${t.params ? `<button data-act="edit" data-id="${t.id}">რედაქტირება</button>` : ""}
-              <button data-act="del" data-id="${t.id}" class="danger">წაშლა</button>
-            </div>
-          </div>`
-        })
-        .join("")
-    : `<p class="muted">${library.length ? "ვერაფერი მოიძებნა." : "ბიბლიოთეკა ცარიელია. თარგი შექმენი „ახალი თარგი“ ჩანართში ან შეინახე გახსნილი ფაილი."}</p>`
+  if (!items.length) {
+    $("library").innerHTML = `<p class="empty">${library.length ? "ვერაფერი მოიძებნა." : "ბიბლიოთეკა ცარიელია. თარგი შექმენი „ახალი თარგი“ ჩანართში ან შეინახე გახსნილი ფაილი."}</p>`
+    return
+  }
+  const groups = new Map()
+  for (const t of items) {
+    if (!groups.has(t.brand)) groups.set(t.brand, [])
+    groups.get(t.brand).push(t)
+  }
+  $("library").innerHTML = [...groups.entries()]
+    .map(([brand, list]) => `<section class="brand-group"><h3>${esc(brand)} <span>${list.length}</span></h3><div class="grid">${list.map(card).join("")}</div></section>`)
+    .join("")
 }
 $("export").addEventListener("click", async () => {
   const templates = await api("/api/templates")
@@ -379,6 +409,9 @@ $("library").addEventListener("click", async (e) => {
     $("save-model").value = t.model
     $("save-kind").value = t.kind
     showTab("cut")
+  } else if (btn.dataset.act === "print") {
+    showTab("print")
+    selectForPrint(t.id)
   } else if (btn.dataset.act === "edit") {
     openEditor(t)
     showTab("editor")
