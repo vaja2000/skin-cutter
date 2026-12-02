@@ -141,13 +141,32 @@ $("original").addEventListener("click", setOriginalSize)
 $("rotate").addEventListener("change", setOriginalSize)
 $("mirror").addEventListener("change", drawCut)
 for (const id of ["offx", "offy", "paperw", "paperh"]) $(id).addEventListener("input", drawCut)
-for (const id of ["paperw", "paperh"])
-  $(id).addEventListener("change", () =>
-    api("/api/settings", { method: "POST", body: { paperWidthMm: +$("paperw").value, paperHeightMm: +$("paperh").value } }).then((s) => (settings = s))
-  )
+const saveSheet = () =>
+  api("/api/settings", {
+    method: "POST",
+    body: { paperWidthMm: +$("paperw").value, paperHeightMm: +$("paperh").value, centerOnSheet: $("center").checked },
+  }).then((s) => (settings = s))
+for (const id of ["paperw", "paperh"]) $(id).addEventListener("change", saveSheet)
+$("center").addEventListener("change", () => {
+  saveSheet()
+  drawCut()
+})
+
+// with "centre on sheet" the offsets follow the shape and the sheet size (never below 0)
+const updateCentering = (shapes) => {
+  const on = $("center").checked
+  $("offx").disabled = on
+  $("offy").disabled = on
+  if (!on || !shapes) return
+  const b = bbox(shapes)
+  const half = (v) => Math.max(0, Math.round(v * 50) / 100)
+  $("offx").value = half((+$("paperw").value || 0) - b.w)
+  $("offy").value = half((+$("paperh").value || 0) - b.h)
+}
 
 function placedShapes() {
   const shapes = currentShapes()
+  updateCentering(shapes)
   return shapes ? placeShapes(shapes, +$("offx").value || 0, +$("offy").value || 0) : null
 }
 
@@ -509,6 +528,7 @@ const fillSettings = () => {
   $("set-invy").checked = settings.invertY
   $("paperw").value = settings.paperWidthMm
   $("paperh").value = settings.paperHeightMm
+  $("center").checked = settings.centerOnSheet !== false
 }
 
 const readSettingsForm = () => ({

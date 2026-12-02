@@ -23,8 +23,9 @@ const DEFAULT_SETTINGS = {
   invertX: false,
   invertY: false,
   overcutMm: 0.5, // like Daqin "Close Compensate 5" (0.1 mm units)
-  paperWidthMm: 80,
-  paperHeightMm: 160,
+  paperWidthMm: 120, // the owner's standard phone sheet is 12 x 18 cm
+  paperHeightMm: 180,
+  centerOnSheet: true, // place every job in the middle of the sheet
 }
 
 fs.mkdirSync(TEMPLATES, { recursive: true })
