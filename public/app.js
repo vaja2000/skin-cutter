@@ -1,4 +1,4 @@
-import { importSvg, importDxf, transform, mapShapes, bbox, placeShapes, buildJob, buildTemplate, templateFoldLines, cutLength } from "/geometry.js"
+import { importSvg, importDxf, transform, mapShapes, bbox, placeShapes, buildJob, buildTemplate, templateFoldLines, cutLength, arrangePieces } from "/geometry.js"
 
 const $ = (id) => document.getElementById(id)
 const NS = "http://www.w3.org/2000/svg"
@@ -190,11 +190,45 @@ function drawCut() {
     return
   }
   el("path", { d: pathD(placed, ([a, b]) => [-a, -b]), class: "shape" }, svg)
-  const fits = pb.maxX <= pw && pb.maxY <= ph
+  const roller = rollerMargin()
+  if (roller > 0) {
+    el("line", { x1: -pw, y1: -roller, x2: 0, y2: -roller, class: "fold" }, svg)
+    el("line", { x1: -pw, y1: -(ph - roller), x2: 0, y2: -(ph - roller), class: "fold" }, svg)
+  }
+  const problem = sheetProblem(pb)
   $("preview-info").innerHTML =
     `ზომა ${fmt(pb.maxX - pb.minX)} × ${fmt(pb.maxY - pb.minY)} მმ · ჭრის სიგრძე ${fmt(cutLength(placed) / 10)} სმ` +
-    (fits ? "" : ` · <b class="warn">ფურცელზე არ ეტევა</b>`)
+    (problem ? ` · <b class="warn">${problem}</b>` : "")
 }
+
+const rollerMargin = () => Math.max(0, +(settings.rollerMarginMm ?? 8) || 0)
+
+// placed bbox (a = mm left of the origin, b = mm back from the front edge) against the sheet
+function sheetProblem(pb) {
+  const pw = +$("paperw").value || 0
+  const ph = +$("paperh").value || 0
+  const roller = rollerMargin()
+  if (pb.maxX > pw || pb.maxY > ph) return "ფურცელზე არ ეტევა"
+  if (pb.minY < roller - 0.01 || pb.maxY > ph - roller + 0.01) {
+    return pb.maxY - pb.minY > ph - 2 * roller
+      ? `ფურცლისთვის გრძელია: გორგოლაჭებს ${fmt(roller)} მმ უნდა დარჩეს თითო ბოლოში (თუ ნაწილებიანია — „ნაწილების განლაგება“)`
+      : `გორგოლაჭების ზოლში შედის — გადაწიე ან ჩართე „ფურცლის შუაში“`
+  }
+  return ""
+}
+
+$("arrange").addEventListener("click", () => {
+  const msg = $("message")
+  const shapes = currentShapes()
+  if (!shapes) return say(msg, "ჯერ გახსენი ფაილი ან თარგი.", "error")
+  const maxLen = (+$("paperh").value || 0) - 2 * rollerMargin()
+  const res = arrangePieces(shapes, maxLen)
+  if (!res) return say(msg, `ერთი ნაჭერი ${fmt(maxLen)} მმ-ზე გრძელია და ამ ფურცელზე ვერ ჩაეტევა.`, "error")
+  const b = bbox(res)
+  if (b.w > (+$("paperw").value || 0)) return say(msg, `განლაგებული ნაჭრები ${fmt(b.w)} მმ სიგანისაა — ფურცელზე არ ეტევა.`, "error")
+  loadShapes(`${source.name} — განლაგებული`, res)
+  say(msg, `ნაჭრები განლაგდა: ${fmt(b.w)} × ${fmt(b.h)} მმ. შეამოწმე გადახედვაზე და ჭერი.`, "ok")
+})
 
 const sendJob = async (placed, label) => {
   const msg = $("message")
@@ -212,8 +246,8 @@ $("cut").addEventListener("click", () => {
   const placed = placedShapes()
   if (!placed) return say($("message"), "ჯერ გახსენი ფაილი ან თარგი.", "error")
   const b = bbox(placed)
-  const fits = b.maxX <= +$("paperw").value && b.maxY <= +$("paperh").value
-  const text = `ჭრა: ${fmt(b.maxX - b.minX)} × ${fmt(b.maxY - b.minY)} მმ.` + (fits ? "" : "\n\nყურადღება: ფიგურა ფურცელზე არ ეტევა!") + "\n\nდანა ჩაეშვება. გავაგრძელო?"
+  const problem = sheetProblem(b)
+  const text = `ჭრა: ${fmt(b.maxX - b.minX)} × ${fmt(b.maxY - b.minY)} მმ.` + (problem ? `\n\nყურადღება: ${problem}!` : "") + "\n\nდანა ჩაეშვება. გავაგრძელო?"
   if (confirm(text)) sendJob(placed, "ჭრა")
 })
 
@@ -532,6 +566,7 @@ $("ed-save").addEventListener("click", async () => {
 // ---------- settings ----------
 const fillSettings = () => {
   $("set-overcut").value = settings.overcutMm
+  $("set-roller").value = settings.rollerMarginMm ?? 8
   $("set-units").value = settings.unitsPerMm
   $("set-swap").checked = settings.swapAxes
   $("set-invx").checked = settings.invertX
@@ -543,6 +578,7 @@ const fillSettings = () => {
 
 const readSettingsForm = () => ({
   overcutMm: +$("set-overcut").value,
+  rollerMarginMm: +$("set-roller").value,
   unitsPerMm: +$("set-units").value,
   swapAxes: $("set-swap").checked,
   invertX: $("set-invx").checked,

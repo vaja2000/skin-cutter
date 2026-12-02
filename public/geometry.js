@@ -453,6 +453,72 @@ export const templateFoldLines = (params) => {
   return [{ points: roundedRect(m, m, num(params.width) - 2 * m, num(params.height) - 2 * m, Math.max(0, num(params.radius) - m)), closed: true }]
 }
 
+// ---------- pieces and nesting ----------
+
+const pointInPolygon = ([x, y], pts) => {
+  let inside = false
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i]
+    const [xj, yj] = pts[j]
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside
+  }
+  return inside
+}
+
+// Groups shapes into separate pieces: every closed shape that is not inside another one
+// starts a piece; holes, lens rings etc. go with the piece that contains them.
+export const splitPieces = (shapes) => {
+  const items = shapes.map((s) => ({ s, b: bbox([s]) })).sort((a, b) => b.b.w * b.b.h - a.b.w * a.b.h)
+  const pieces = []
+  for (const it of items) {
+    const owner = pieces.find(
+      (p) =>
+        p.outer.closed &&
+        it.b.minX >= p.box.minX - 0.01 && it.b.maxX <= p.box.maxX + 0.01 &&
+        it.b.minY >= p.box.minY - 0.01 && it.b.maxY <= p.box.maxY + 0.01 &&
+        pointInPolygon(it.s.points[0], p.outer.points)
+    )
+    if (owner) owner.shapes.push(it.s)
+    else pieces.push({ outer: it.s, box: it.b, shapes: [it.s] })
+  }
+  return pieces.map((p) => p.shapes)
+}
+
+// Lays the pieces out in columns that fit `maxLen` mm along the paper feed (y),
+// turning a piece by 90 degrees when it is too long. Returns null if a piece cannot fit.
+export const arrangePieces = (shapes, maxLen, gap = 2) => {
+  const pieces = splitPieces(shapes).map((p) => {
+    let n = normalize(p)
+    let b = bbox(n)
+    if (b.h > maxLen && b.w <= maxLen) {
+      n = transform(n, { rotate: 90 })
+      b = bbox(n)
+    } else if (b.w > b.h && b.w <= maxLen) {
+      // long thin strips stand upright so they share a column
+      n = transform(n, { rotate: 90 })
+      b = bbox(n)
+    }
+    return { shapes: n, w: b.w, h: b.h }
+  })
+  if (pieces.some((p) => p.h > maxLen + 0.01)) return null
+  pieces.sort((a, b) => b.h - a.h || b.w - a.w)
+  const columns = []
+  for (const p of pieces) {
+    const col = columns.find((c) => c.used + gap + p.h <= maxLen + 0.01 && p.w <= c.w + 0.01)
+    if (col) {
+      col.items.push({ p, y: col.used + gap })
+      col.used += gap + p.h
+    } else columns.push({ w: p.w, used: p.h, items: [{ p, y: 0 }] })
+  }
+  const out = []
+  let x = 0
+  for (const c of columns) {
+    for (const { p, y } of c.items) out.push(...mapShapes(p.shapes, ([px, py]) => [px + x, py + y]))
+    x += c.w + gap
+  }
+  return normalize(out)
+}
+
 // ---------- cutter job ----------
 
 const pathLength = (pts) => pts.reduce((sum, p, i) => (i ? sum + dist(pts[i - 1], p) : 0), 0)

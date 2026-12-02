@@ -26,6 +26,7 @@ const DEFAULT_SETTINGS = {
   paperWidthMm: 120, // the owner's standard phone sheet is 12 x 18 cm
   paperHeightMm: 180,
   centerOnSheet: true, // place every job in the middle of the sheet
+  rollerMarginMm: 8, // keep this much uncut paper at the front and back so the rollers never lose the sheet
 }
 
 fs.mkdirSync(TEMPLATES, { recursive: true })
@@ -165,6 +166,25 @@ const api = async (req, res, url) => {
       sending = false
       fs.rm(tmp, () => {})
     }
+  }
+
+  // where the data lives and which template files fail to load
+  if (p === "/api/diagnostics" && req.method === "GET") {
+    let files = []
+    let dirError = null
+    try {
+      files = fs.readdirSync(TEMPLATES).map((f) => {
+        try {
+          JSON.parse(fs.readFileSync(path.join(TEMPLATES, f), "utf8"))
+          return [f, "ok"]
+        } catch (e) {
+          return [f, String(e.message).slice(0, 200)]
+        }
+      })
+    } catch (e) {
+      dirError = String(e.message)
+    }
+    return send(res, 200, { data: DATA, templates: TEMPLATES, dirError, files, send: SEND_PS1 })
   }
 
   if (p === "/api/templates" && req.method === "GET") {
