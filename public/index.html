@@ -11,6 +11,7 @@
   <h1>Skin Cutter <span>IDskin B158</span> <small id="version" class="muted"></small></h1>
   <nav>
     <button data-tab="cut" class="active">ჭრა</button>
+    <button data-tab="print">ბეჭდვა</button>
     <button data-tab="library">ბიბლიოთეკა</button>
     <button data-tab="editor">ახალი თარგი</button>
     <button data-tab="settings">პარამეტრები</button>
@@ -87,6 +88,64 @@
       <svg id="preview" xmlns="http://www.w3.org/2000/svg"></svg>
       <p id="preview-info" class="muted"></p>
       <p id="message" class="message"></p>
+    </div>
+  </section>
+
+  <!-- PRINT -->
+  <section id="tab-print" class="tab">
+    <aside class="panel">
+      <h2>1. ქაღალდი</h2>
+      <div class="row">
+        <select id="pr-sheet">
+          <option value="s1218">12 × 18 სმ</option>
+          <option value="a4">A4 (21 × 29.7 სმ)</option>
+          <option value="a3">A3 (29.7 × 42 სმ)</option>
+        </select>
+        <select id="pr-orient"></select>
+      </div>
+      <p class="muted">„განივად“ — ის მხარე, რომელიც ჭრის აპარატში მარცხნიდან მარჯვნივ დევს.</p>
+
+      <h2>2. სქემა</h2>
+      <input id="pr-search" placeholder="ძებნა: მოდელი">
+      <select id="pr-template" size="6" class="list"></select>
+      <div class="row">
+        <label>შემობრუნება
+          <select id="pr-rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
+        </label>
+      </div>
+
+      <h2>3. ფოტო</h2>
+      <label class="file">ფოტოს არჩევა (JPG, PNG…)
+        <input type="file" id="pr-file" accept="image/*">
+      </label>
+      <p id="pr-file-info" class="muted">ფოტო არ არის არჩეული</p>
+      <div class="row">
+        <label>სიგანე, მმ <input type="number" id="pr-size" step="0.5" min="1"></label>
+        <button id="pr-zoom-out" title="შემცირება">−</button>
+        <button id="pr-zoom-in" title="გადიდება">+</button>
+      </div>
+      <div class="row">
+        <button id="pr-cover">სქემის დაფარვა</button>
+        <button id="pr-turn">ფოტოს შემობრუნება 90°</button>
+      </div>
+      <p class="muted">გადახედვაზე ფოტო მაუსით გადაწიე, ბორბლით გაზარდე/შეამცირე.</p>
+      <div class="row">
+        <label>კიდეს გარეთ (bleed), მმ <input type="number" id="pr-bleed" step="0.5" min="0" value="1.5"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="pr-outline"> კონტურის ღია ხაზის დაბეჭდვაც</label>
+
+      <h2>4. ბეჭდვა და ჭრა</h2>
+      <div class="actions">
+        <button id="pr-print" class="primary">ბეჭდვა</button>
+        <button id="pr-pdf">PDF-ად შენახვა</button>
+        <button id="pr-cut">ჭრა ნიშნულიდან</button>
+      </div>
+      <p class="muted">ბეჭდვის ფანჯარაში: Epson, ქაღალდის ზომა ზუსტად ეს, ხარისხი — მაღალი, მასშტაბი 100% (არა „Fit to page“). მერე ფურცელი ჩადე ჭრის აპარატში, ლაზერის ჯვარი დაუმიზნე დაბეჭდილ ნიშნულს და დააჭირე „ჭრა ნიშნულიდან“.</p>
+      <p id="pr-message" class="message"></p>
+    </aside>
+    <div class="stage">
+      <div id="pr-preview" class="pr-preview"></div>
+      <p id="pr-info" class="muted"></p>
     </div>
   </section>
 

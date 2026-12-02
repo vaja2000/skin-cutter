@@ -1,7 +1,7 @@
 {
   "name": "skin-cutter",
   "productName": "Skin Cutter",
-  "version": "0.2.6",
+  "version": "0.3.0",
   "description": "Own control software for the IDskin B158 skin cutter",
   "main": "main.js",
   "private": true,
@@ -17,6 +17,7 @@
     "productName": "Skin Cutter",
     "files": [
       "main.js",
+      "preload.js",
       "server.js",
       "lib/**",
       "public/**",

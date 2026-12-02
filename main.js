@@ -1,7 +1,86 @@
 // Desktop shell: starts the local server on a free port and shows it in its own window.
-const { app, BrowserWindow, shell, Menu, dialog } = require("electron")
+const { app, BrowserWindow, shell, Menu, dialog, ipcMain } = require("electron")
 const path = require("path")
 const fs = require("fs")
+const os = require("os")
+
+// ---------- printing ----------
+// The page builds an SVG of the whole sheet in millimetres. The photo is sent as its original file
+// bytes (never re-encoded), saved next to a temporary HTML page and printed at 100 % on a page of
+// exactly the sheet's size.
+const IMAGE_EXT = /^(jpg|jpeg|png|webp|bmp|gif|tif|tiff)$/i
+
+const preparePrintPage = (job) => {
+  const w = Number(job.widthMm)
+  const h = Number(job.heightMm)
+  if (!(w > 10 && w < 1000 && h > 10 && h < 1000) || typeof job.svg !== "string") throw new Error("bad_print_job")
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skin-cutter-print-"))
+  let svg = job.svg
+  if (job.image && job.image.bytes) {
+    const ext = IMAGE_EXT.test(job.image.ext || "") ? job.image.ext.toLowerCase() : "png"
+    const file = path.join(dir, `photo.${ext}`)
+    fs.writeFileSync(file, Buffer.from(job.image.bytes))
+    svg = svg.split("__PHOTO__").join(`photo.${ext}`)
+  }
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+@page { size: ${w}mm ${h}mm; margin: 0 }
+html, body { margin: 0; padding: 0; background: #fff }
+svg { display: block; width: ${w}mm; height: ${h}mm }
+</style></head><body>${svg}</body></html>`
+  const page = path.join(dir, "sheet.html")
+  fs.writeFileSync(page, html)
+  return { dir, page, w, h }
+}
+
+const withPrintWindow = async (job, fn) => {
+  const { dir, page, w, h } = preparePrintPage(job)
+  const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } })
+  try {
+    await pw.loadFile(page)
+    // make sure the photo is decoded before printing
+    await pw.webContents.executeJavaScript(
+      "Promise.all([...document.images].map(i => i.decode ? i.decode().catch(() => {}) : null)).then(() => true)"
+    )
+    return await fn(pw, w, h)
+  } finally {
+    pw.destroy()
+    fs.rm(dir, { recursive: true, force: true }, () => {})
+  }
+}
+
+ipcMain.handle("print-sheet", (event, job) =>
+  withPrintWindow(
+    job,
+    (pw, w, h) =>
+      new Promise((resolve) => {
+        pw.webContents.print(
+          {
+            silent: false,
+            printBackground: true,
+            margins: { marginType: "none" },
+            pageSize: { width: Math.round(w * 1000), height: Math.round(h * 1000) },
+            scaleFactor: 100,
+          },
+          (ok, reason) => resolve({ ok, reason: reason || "" })
+        )
+      })
+  )
+)
+
+ipcMain.handle("pdf-sheet", async (event, job) => {
+  const owner = BrowserWindow.fromWebContents(event.sender)
+  const { canceled, filePath } = await dialog.showSaveDialog(owner, {
+    title: "PDF-ის შენახვა",
+    defaultPath: path.join(app.getPath("documents"), "skin-sheet.pdf"),
+    filters: [{ name: "PDF", extensions: ["pdf"] }],
+  })
+  if (canceled || !filePath) return { ok: false, reason: "canceled" }
+  return withPrintWindow(job, async (pw) => {
+    const pdf = await pw.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } })
+    fs.writeFileSync(filePath, pdf)
+    return { ok: true, path: filePath }
+  })
+})
 
 // Updates come from GitHub Releases (see "publish" in package.json). Only the installed app
 // updates itself; running from the project folder (this laptop's shortcut) already uses the latest code.
@@ -84,7 +163,7 @@ if (!app.requestSingleInstanceLock()) {
       title: "Skin Cutter",
       icon: path.join(__dirname, "build", "icon.png"),
       autoHideMenuBar: true,
-      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, "preload.js") },
     })
 
     // F5 / Ctrl+R reloads, Ctrl+Shift+I opens dev tools (no menu bar)

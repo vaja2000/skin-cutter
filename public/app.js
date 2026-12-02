@@ -1,4 +1,5 @@
 import { importSvg, importDxf, transform, mapShapes, bbox, placeShapes, buildJob, buildTemplate, templateFoldLines, cutLength, arrangePieces } from "/geometry.js"
+import { openPrintTab } from "/print.js"
 
 const $ = (id) => document.getElementById(id)
 const NS = "http://www.w3.org/2000/svg"
@@ -46,6 +47,7 @@ const showTab = (name) => {
   document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x.id === `tab-${name}`))
   if (name === "library") loadLibrary()
   if (name === "editor") drawEditor()
+  if (name === "print") openPrintTab()
 }
 
 // ---------- status ----------
