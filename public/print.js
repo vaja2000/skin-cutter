@@ -413,7 +413,7 @@ $("pr-cut").addEventListener("click", async () => {
 
 // ---------- start ----------
 
-mountJog($("jog-print"), (text) => say(text, "error"))
+mountJog($("jog-print"), (text, kind = "error") => say(text, kind))
 
 export const openPrintTab = async () => {
   try {

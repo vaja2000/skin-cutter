@@ -52,15 +52,25 @@ const post = (url, body) =>
 export const mountJog = (host, onMessage = () => {}) => {
   host.classList.add("jog")
   host.innerHTML = BUTTONS.map((b) => `<button type="button" data-dir="${b.dir}" title="${b.title}" style="grid-area:${b.area}">${b.label}</button>`).join("") +
+    `<button type="button" class="jog-reset" title="რესეტი — იგივე, რაც Daqin-ის „Reset“; ჭრის წინ ავტომატურადაც კეთდება" style="grid-area:mid"><svg><use href="#i-reset"/></svg></button>` +
     `<span class="jog-hint">დააჭირე და გეჭიროს<br>ან კლავიატურის ისრები</span>`
   installKeys(onMessage)
+  const resetBtn = host.querySelector(".jog-reset")
+  resetBtn.addEventListener("click", async () => {
+    resetBtn.disabled = true
+    const r = await post("/api/reset").catch(() => null)
+    resetBtn.disabled = false
+    if (r && r.ok) return onMessage("რესეტი გაიგზავნა.", "ok")
+    const data = r ? await r.json().catch(() => ({})) : {}
+    onMessage(data.error === "not_connected" ? "აპარატი არ ჩანს." : data.error === "busy" ? "აპარატი ჭრის — დაელოდე." : "რესეტი ვერ გაიგზავნა.")
+  })
   let moving = false
   const stop = () => {
     if (!moving) return
     moving = false
     post("/api/jog/stop").catch(() => {})
   }
-  host.querySelectorAll("button").forEach((btn) => {
+  host.querySelectorAll("button[data-dir]").forEach((btn) => {
     btn.addEventListener("pointerdown", async (e) => {
       e.preventDefault()
       btn.setPointerCapture(e.pointerId)

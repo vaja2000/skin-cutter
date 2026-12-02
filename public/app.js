@@ -268,16 +268,6 @@ $("test").addEventListener("click", () => {
     sendJob(square(a, b, 10), "საცდელი ჭრა")
 })
 
-$("reset").addEventListener("click", async () => {
-  const msg = $("message")
-  try {
-    await api("/api/reset", { method: "POST" })
-    say(msg, "რესეტი გაიგზავნა.", "ok")
-  } catch (err) {
-    say(msg, ERR[err.message] || err.message, "error")
-  }
-})
-
 $("feed").addEventListener("click", async () => {
   const msg = $("message")
   try {
@@ -749,7 +739,7 @@ $("orient").addEventListener("click", async () => {
 })
 
 // ---------- start ----------
-mountJog($("jog-cut"), (text) => say($("message"), text, "error"))
+mountJog($("jog-cut"), (text, kind = "error") => say($("message"), text, kind))
 api("/api/version").then((v) => ($("version").textContent = v.version ? `v${v.version}` : "")).catch(() => {})
 api("/api/settings").then((s) => {
   settings = s

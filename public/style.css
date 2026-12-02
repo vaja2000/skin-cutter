@@ -186,7 +186,10 @@ p { margin: 6px 0; }
   border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 8px 10px 10px;
 }
 .fj-title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--brand-600); margin-bottom: 4px; }
-.jog { display: grid; grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(3, 36px); grid-template-areas: ". up ." "left . right" ". down ."; gap: 5px; }
+.jog { display: grid; grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(3, 36px); grid-template-areas: ". up ." "left mid right" ". down ."; gap: 5px; }
+.jog .jog-reset { display: grid; place-items: center; color: var(--brand-600); border-radius: 50%; }
+.jog .jog-reset svg { width: 17px; height: 17px; }
+.jog .jog-reset:disabled { opacity: .5; }
 .jog button { font-size: 18px; padding: 0; touch-action: none; user-select: none; border-radius: 9px; }
 .jog button:active, .jog button.pressed { background: var(--brand); border-color: var(--brand); color: #fff; }
 .jog-hint { display: none; }
