@@ -11,6 +11,7 @@ const fmt = (n) => (Math.round(n * 10) / 10).toString()
 
 const SHEETS = {
   s1218: { label: "12 × 18 სმ", short: 120, long: 180 },
+  a5: { label: "A5 — A4-ის ნახევარი (14.8 × 21 სმ)", short: 148, long: 210 },
   a4: { label: "A4 (21 × 29.7 სმ)", short: 210, long: 297 },
   a3: { label: "A3 (29.7 × 42 სმ)", short: 297, long: 420 },
 }
@@ -274,7 +275,7 @@ $("pr-preview").addEventListener("wheel", (e) => {
 
 // 12 x 18 goes in with the long side across (phones lie sideways, as in the Daqin app);
 // A4 and A3 go in upright (short side across) and phones are printed and cut upright
-const DEFAULT_ORIENT = { s1218: "wide", a4: "tall", a3: "tall" }
+const DEFAULT_ORIENT = { s1218: "wide", a5: "tall", a4: "tall", a3: "tall" }
 
 const fillOrient = () => {
   const key = $("pr-sheet").value

@@ -51,6 +51,7 @@ const withPrintWindow = async (job, fn) => {
 // standard sizes go to the driver by name so it uses its own A4 / A3 form; anything else is custom
 const pageSizeFor = (w, h) => {
   const near = (a, b) => Math.abs(a - b) < 0.6
+  if ((near(w, 148) && near(h, 210)) || (near(w, 210) && near(h, 148))) return { pageSize: "A5", landscape: w > h }
   if ((near(w, 210) && near(h, 297)) || (near(w, 297) && near(h, 210))) return { pageSize: "A4", landscape: w > h }
   if ((near(w, 297) && near(h, 420)) || (near(w, 420) && near(h, 297))) return { pageSize: "A3", landscape: w > h }
   return { pageSize: { width: Math.round(w * 1000), height: Math.round(h * 1000) }, landscape: false }
