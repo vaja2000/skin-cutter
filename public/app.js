@@ -98,9 +98,14 @@ const setOriginalSize = () => {
 
 const loadShapes = (name, shapes, info = "") => {
   source = { name, shapes }
-  $("rotate").value = "0"
   $("mirror").checked = false
   const b = bbox(shapes)
+  // a phone that is too long for the feed direction is laid sideways, top to the left (as the Daqin app does)
+  const usableLen = (+$("paperh").value || 0) - 2 * rollerMargin()
+  const usableWid = +$("paperw").value || 0
+  const fitsUpright = b.h <= usableLen && b.w <= usableWid
+  const fitsSideways = b.w <= usableLen && b.h <= usableWid
+  $("rotate").value = !fitsUpright && fitsSideways ? "270" : "0"
   $("file-info").textContent = `${name} — ${shapes.length} კონტური, ${fmt(b.w)} × ${fmt(b.h)} მმ${info}`
   setOriginalSize()
 }

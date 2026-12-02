@@ -19,12 +19,17 @@ const SEND_PS1 = path.join(ROOT, "lib", "send.ps1").replace(`app.asar${path.sep}
 
 const DEFAULT_SETTINGS = {
   unitsPerMm: 40, // confirmed 2026-12-01: 300 units = 7.5 mm
-  swapAxes: false, // machine X = distance left of origin, Y = distance back from the front edge
+  // B158 (checked on a cut S24 Ultra skin, 2026-12-02): machine X runs along the paper feed (away from the
+  // front), machine Y across the carriage (to the left of the laser cross). Without the swap every cut came
+  // out turned 90 degrees and mirrored.
+  swapAxes: true,
   invertX: false,
   invertY: false,
   overcutMm: 0.5, // like Daqin "Close Compensate 5" (0.1 mm units)
-  paperWidthMm: 120, // the owner's standard phone sheet is 12 x 18 cm
-  paperHeightMm: 180,
+  // the owner's 12 x 18 cm sheet goes in with the 18 cm side across the carriage (like the Daqin app:
+  // phones lie sideways, 18 Pro = W 164.6 x L 86.8)
+  paperWidthMm: 180,
+  paperHeightMm: 120,
   centerOnSheet: true, // place every job in the middle of the sheet
   rollerMarginMm: 8,
   rightMarginMm: 1, // auto position: start this far left of the laser cross (the sheet's right edge) // keep this much uncut paper at the front and back so the rollers never lose the sheet
