@@ -400,7 +400,7 @@ const renderLibrary = () => {
   }
   // search: every matching template at once
   if (q) {
-    const hits = favFirst(library.filter((t) => `${t.brand} ${t.model} ${t.series || ""}`.toLowerCase().includes(q)))
+    const hits = library.filter((t) => `${t.brand} ${t.model} ${t.series || ""}`.toLowerCase().includes(q))
     $("library").innerHTML = hits.length
       ? `<div class="grid">${hits.map((t) => templateCard(t, true)).join("")}</div>`
       : `<p class="empty">ვერაფერი მოიძებნა.</p>`
@@ -437,12 +437,7 @@ const renderLibrary = () => {
     libNav[level] = [...groups.keys()][0]
     return renderLibrary()
   }
-  // favorites of this level sit above the groups, so the usual ones are one click away
-  const favs = inScope.filter((t) => t.favorite)
-  const favBlock = favs.length
-    ? `<h3 class="lib-sub"><svg viewBox="0 0 24 24" class="star-ico"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>რჩეული</h3><div class="grid fav-grid">${favs.map((t) => templateCard(t, true)).join("")}</div><h3 class="lib-sub">ყველა</h3>`
-    : ""
-  $("library").innerHTML = `${favBlock}<div class="grid tiles">${order
+  $("library").innerHTML = `<div class="grid tiles">${order
     .filter((v) => groups.has(v))
     .map((v) => groupTile(level, v, level === "kind" ? KIND[v] || v : v, groups.get(v)))
     .join("")}</div>`
