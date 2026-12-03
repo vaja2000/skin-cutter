@@ -338,11 +338,14 @@ const LEVELS = ["kind", "brand", "series", "device"]
 // which side of the device a template covers: a saved "side" wins, otherwise "Front" in the name
 const sideOf = (t) => t.side || (/front/i.test(naming(t).variant) ? "front" : "back")
 let libSide = "all"
+// favorites first, the rest keep their order
+const favFirst = (list) => [...list.filter((t) => t.favorite), ...list.filter((t) => !t.favorite)]
 
 const templateCard = (t, showName) => {
   const b = bbox(t.shapes)
   const n = naming(t)
-  return `<div class="card-t">
+  return `<div class="card-t${t.favorite ? " fav" : ""}">
+    <button type="button" class="fav-btn" data-fav="${t.id}" title="${t.favorite ? "რჩეულიდან ამოღება" : "რჩეულად მონიშვნა — ყოველთვის პირველი იქნება"}" aria-pressed="${t.favorite ? "true" : "false"}"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></button>
     <div class="thumb">${thumb(t.shapes)}</div>
     <div class="body">
       <div class="title">${esc(showName ? `${n.device} — ${n.variant}` : n.variant)}</div>
@@ -397,7 +400,7 @@ const renderLibrary = () => {
   }
   // search: every matching template at once
   if (q) {
-    const hits = library.filter((t) => `${t.brand} ${t.model} ${t.series || ""}`.toLowerCase().includes(q))
+    const hits = favFirst(library.filter((t) => `${t.brand} ${t.model} ${t.series || ""}`.toLowerCase().includes(q)))
     $("library").innerHTML = hits.length
       ? `<div class="grid">${hits.map((t) => templateCard(t, true)).join("")}</div>`
       : `<p class="empty">ვერაფერი მოიძებნა.</p>`
@@ -414,7 +417,7 @@ const renderLibrary = () => {
     inScope.forEach((t) => counts[sideOf(t)]++)
     const both = counts.front && counts.back
     if (!both) libSide = "all"
-    const shown = inScope.filter((t) => libSide === "all" || sideOf(t) === libSide)
+    const shown = favFirst(inScope.filter((t) => libSide === "all" || sideOf(t) === libSide))
     const chip = (v, label, n) => `<button data-side="${v}" class="${libSide === v ? "on" : ""}">${label} <span class="muted">${n}</span></button>`
     const filter = both
       ? `<div class="chips side-filter">${chip("all", "ყველა", inScope.length)}${chip("back", "უკანა (Back)", counts.back)}${chip("front", "წინა (Front)", counts.front)}</div>`
@@ -434,13 +437,32 @@ const renderLibrary = () => {
     libNav[level] = [...groups.keys()][0]
     return renderLibrary()
   }
-  $("library").innerHTML = `<div class="grid tiles">${order
+  // favorites of this level sit above the groups, so the usual ones are one click away
+  const favs = inScope.filter((t) => t.favorite)
+  const favBlock = favs.length
+    ? `<h3 class="lib-sub"><svg viewBox="0 0 24 24" class="star-ico"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>რჩეული</h3><div class="grid fav-grid">${favs.map((t) => templateCard(t, true)).join("")}</div><h3 class="lib-sub">ყველა</h3>`
+    : ""
+  $("library").innerHTML = `${favBlock}<div class="grid tiles">${order
     .filter((v) => groups.has(v))
     .map((v) => groupTile(level, v, level === "kind" ? KIND[v] || v : v, groups.get(v)))
     .join("")}</div>`
 }
 
 $("library").addEventListener("click", (e) => {
+  const favBtn = e.target.closest("button[data-fav]")
+  if (favBtn) {
+    const t = library.find((x) => x.id === favBtn.dataset.fav)
+    if (!t) return
+    const favorite = !t.favorite
+    t.favorite = favorite
+    renderLibrary()
+    api(`/api/templates/${t.id}/favorite`, { method: "POST", body: { favorite } }).catch(() => {
+      t.favorite = !favorite
+      renderLibrary()
+      say($("lib-message"), "რჩეული ვერ შეინახა. დახურეთ და ხელახლა გახსენით აპი.", "error")
+    })
+    return
+  }
   const side = e.target.closest("button[data-side]")
   if (side) {
     libSide = side.dataset.side

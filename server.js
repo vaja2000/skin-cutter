@@ -285,7 +285,10 @@ const api = async (req, res, url) => {
       return send(res, 400, { error: "brand_model_shapes_required" })
     }
     const id = safeId(t.id) ? t.id : crypto.randomUUID()
+    // editing a template keeps its favorite mark
+    const before = readJson(path.join(TEMPLATES, `${id}.json`), null)
     const record = {
+      favorite: typeof t.favorite === "boolean" ? t.favorite : Boolean(before && before.favorite),
       id,
       brand: String(t.brand).slice(0, 60),
       model: String(t.model).slice(0, 120),
@@ -310,6 +313,7 @@ const api = async (req, res, url) => {
     for (const t of templates) {
       if (!t || !safeId(t.id) || !t.brand || !t.model || !Array.isArray(t.shapes) || !t.shapes.length) continue
       const record = {
+        favorite: t.favorite === true,
         id: t.id,
         brand: String(t.brand).slice(0, 60),
         model: String(t.model).slice(0, 120),
@@ -326,6 +330,19 @@ const api = async (req, res, url) => {
       count++
     }
     return send(res, 200, { imported: count })
+  }
+
+  // mark / unmark a favorite: favorites are listed first everywhere in the library
+  const fav = p.match(/^\/api\/templates\/([a-z0-9-]+)\/favorite$/)
+  if (fav && req.method === "POST") {
+    if (!safeId(fav[1])) return send(res, 400, { error: "bad_id" })
+    const file = path.join(TEMPLATES, `${fav[1]}.json`)
+    const t = readJson(file, null)
+    if (!t) return send(res, 404, { error: "not_found" })
+    const { favorite } = await readBody(req)
+    t.favorite = favorite === true
+    fs.writeFileSync(file, JSON.stringify(t))
+    return send(res, 200, { id: t.id, favorite: t.favorite })
   }
 
   const m = p.match(/^\/api\/templates\/([a-z0-9-]+)$/)
