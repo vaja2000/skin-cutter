@@ -1,6 +1,12 @@
 import { importSvg, importDxf, transform, mapShapes, bbox, placeShapes, buildJob, buildTemplate, templateFoldLines, cutLength, arrangePieces } from "/geometry.js"
 import { openPrintTab, selectForPrint } from "/print.js"
 import { mountJog } from "/jog.js"
+import { api, apiBlob, SIGNED_OUT_EVENT } from "/net.js"
+
+// The cut templates live on the b2skin server (they are paid for): this window gets their names,
+// sizes and pictures, never their outlines. A template is cut by the local server, which gets the
+// machine job from the b2skin server and sends it straight to the cutter. SVG / DXF files opened
+// from disk and the editor's own drawings are still handled here, as before.
 
 const $ = (id) => document.getElementById(id)
 const NS = "http://www.w3.org/2000/svg"
@@ -13,11 +19,26 @@ const ERR = {
   svg_invalid: "SVG ფაილი ვერ წავიკითხე.",
   svg_empty: "SVG-ში კონტური ვერ ვიპოვე.",
   dxf_empty: "DXF-ში კონტური ვერ ვიპოვე.",
+  signed_out: "სესია დასრულდა — შედით ხელახლა.",
+  server_unreachable: "სერვერთან კავშირი ვერ დამყარდა (ინტერნეტი?).",
+  no_access: "ამ ანგარიშს ამის უფლება არ აქვს.",
+  not_found: "თარგი სერვერზე ვეღარ მოიძებნა.",
+  arrange_too_long: "ერთი ნაჭერი ამ ფურცლისთვის ძალიან გრძელია.",
+}
+const errText = (err) => {
+  const m = String(err && err.message)
+  if (m.startsWith("cutter:too_many") || m.startsWith("too_many")) return "ძალიან ბევრი მოთხოვნა — სცადეთ ცოტა ხანში."
+  return ERR[m] || m
 }
 
 let settings = {}
-let source = null // { name, shapes } at original size
+let session = { signedIn: false }
+// what the cut tab has open: { name, shapes } (a file from disk / the editor) or
+// { name, remote: <library template>, arranged: <max length mm> | null } (a template on the server)
+let source = null
 let library = []
+// brands / series / models with their ids (server), for renaming
+let catalog = { brands: [], series: [], models: [] }
 let editingId = null
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
@@ -26,17 +47,6 @@ const fmt = (n) => (Math.round(n * 10) / 10).toString()
 const say = (el, text, kind = "") => {
   el.textContent = text
   el.className = `message ${kind}`
-}
-
-const api = async (url, opts = {}) => {
-  const res = await fetch(url, {
-    ...opts,
-    headers: opts.body ? { "Content-Type": "application/json" } : undefined,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || "error")
-  return data
 }
 
 // ---------- tabs ----------
@@ -66,6 +76,91 @@ const pollStatus = async () => {
 setInterval(pollStatus, 4000)
 pollStatus()
 
+// ---------- sign-in ----------
+const LOGIN_ERR = {
+  bad_credentials: "ელფოსტა ან პაროლი არასწორია.",
+  bad_code: "კოდი არასწორია. სცადეთ ახალი კოდი.",
+  no_access: "ამ ანგარიშს საჭრელის აპის უფლება არ აქვს. მიმართეთ სუპერ ადმინს.",
+  mfa_setup_required: "ჯერ ჩართეთ ორსაფეხურიანი ავტორიზაცია ადმინში: პარამეტრები → პროფილი.",
+  server_unreachable: "სერვერთან კავშირი ვერ დამყარდა. შეამოწმეთ ინტერნეტი.",
+  bad_server: "სერვერის მისამართი უნდა იწყებოდეს https://-ით.",
+  bad_site_url: "სერვერის მისამართი უნდა იწყებოდეს https://-ით.",
+  signed_out: "კოდის ვადა გავიდა — შედით თავიდან.",
+}
+const loginError = (err) => {
+  const m = String(err.message)
+  if (m.startsWith("too_many")) return "ძალიან ბევრი მცდელობა — სცადეთ 15 წუთში."
+  return LOGIN_ERR[m] || "შესვლა ვერ მოხერხდა."
+}
+
+let loginStep = 1
+const setLoginStep = (step) => {
+  loginStep = step
+  $("login-step-1").hidden = step !== 1
+  $("login-step-2").hidden = step !== 2
+  $("login-back").hidden = step !== 2
+  $("login-submit").textContent = step === 1 ? "შესვლა" : "დადასტურება"
+  $(step === 1 ? (settings.lastEmail ? "login-password" : "login-email") : "login-code").focus()
+}
+
+const showLogin = () => {
+  session = { signedIn: false }
+  $("login").hidden = false
+  $("account").hidden = true
+  $("login-email").value = settings.lastEmail || $("login-email").value
+  $("login-server").value = settings.siteUrl || ""
+  $("login-password").value = ""
+  $("login-code").value = ""
+  setLoginStep(1)
+}
+
+const signedIn = (s) => {
+  session = s
+  $("login").hidden = true
+  $("account").hidden = false
+  $("account-email").textContent = s.email || ""
+  $("set-account").textContent = `შესულია: ${s.email || "—"} · ${s.server || ""}${s.canManage ? " · თარგების მართვა" : ""}`
+  // adding / changing templates only with "cutter.manage"
+  for (const id of ["save", "ed-save"]) $(id).disabled = !s.canManage
+  say($("login-message"), "")
+}
+
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault()
+  const msg = $("login-message")
+  const btn = $("login-submit")
+  btn.disabled = true
+  say(msg, "")
+  try {
+    if (loginStep === 1) {
+      const server = $("login-server").value.trim()
+      if (server && server !== settings.siteUrl) settings = await api("/api/settings", { method: "POST", body: { siteUrl: server } })
+      const r = await api("/api/session", { method: "POST", body: { email: $("login-email").value.trim(), password: $("login-password").value } })
+      $("login-password").value = ""
+      if (r.mfa) setLoginStep(2)
+      else signedIn(r)
+    } else {
+      const r = await api("/api/session/code", { method: "POST", body: { code: $("login-code").value } })
+      signedIn(r)
+    }
+  } catch (err) {
+    if (loginStep === 2 && err.message === "signed_out") setLoginStep(1)
+    say(msg, loginError(err), "error")
+  } finally {
+    btn.disabled = false
+  }
+})
+$("login-back").addEventListener("click", () => setLoginStep(1))
+
+// signing out forgets everything the window had (library, pictures, open template)
+$("sign-out").addEventListener("click", async () => {
+  await api("/api/session", { method: "DELETE" }).catch(() => {})
+  location.reload()
+})
+window.addEventListener(SIGNED_OUT_EVENT, () => {
+  if (session.signedIn) location.reload()
+})
+
 // ---------- drawing ----------
 const pathD = (shapes, fx = (p) => p) =>
   shapes
@@ -80,8 +175,9 @@ const el = (tag, attrs, parent) => {
 }
 
 // ---------- cut tab ----------
+// a file's shapes as turned, mirrored and sized (local sources only)
 const currentShapes = () => {
-  if (!source) return null
+  if (!source || source.remote) return null
   const base = transform(source.shapes, { rotate: +$("rotate").value, mirror: $("mirror").checked })
   const b = bbox(base)
   const w = +$("width").value || b.w
@@ -89,27 +185,53 @@ const currentShapes = () => {
   return mapShapes(base, ([x, y]) => [x * (b.w ? w / b.w : 1), y * (b.h ? h / b.h : 1)])
 }
 
-const baseSize = () => bbox(transform(source.shapes, { rotate: +$("rotate").value, mirror: $("mirror").checked }))
+// size as turned, before scaling
+const baseSize = () => {
+  if (source.remote) {
+    const t = source.remote
+    return +$("rotate").value % 180 ? { w: t.h, h: t.w } : { w: t.w, h: t.h }
+  }
+  return bbox(transform(source.shapes, { rotate: +$("rotate").value, mirror: $("mirror").checked }))
+}
 
 const setOriginalSize = () => {
   if (!source) return
+  if (source.remote) source.arranged = null
   const b = baseSize()
   $("width").value = fmt(b.w)
   $("height").value = fmt(b.h)
   drawCut()
 }
 
+const usableLength = () => (+$("paperh").value || 0) - rollerMargin() - (+(settings.frontMarginMm ?? 1) || 0)
+
+// a phone that is too long for the feed direction is laid sideways, top to the left (as the Daqin app does)
+const autoTurn = (b) => {
+  const usableWid = +$("paperw").value || 0
+  const fitsUpright = b.h <= usableLength() && b.w <= usableWid
+  const fitsSideways = b.w <= usableLength() && b.h <= usableWid
+  $("rotate").value = !fitsUpright && fitsSideways ? "270" : "0"
+}
+
 const loadShapes = (name, shapes, info = "") => {
   source = { name, shapes }
   $("mirror").checked = false
   const b = bbox(shapes)
-  // a phone that is too long for the feed direction is laid sideways, top to the left (as the Daqin app does)
-  const usableLen = (+$("paperh").value || 0) - rollerMargin() - (+(settings.frontMarginMm ?? 1) || 0)
-  const usableWid = +$("paperw").value || 0
-  const fitsUpright = b.h <= usableLen && b.w <= usableWid
-  const fitsSideways = b.w <= usableLen && b.h <= usableWid
-  $("rotate").value = !fitsUpright && fitsSideways ? "270" : "0"
+  autoTurn(b)
   $("file-info").textContent = `${name} — ${shapes.length} კონტური, ${fmt(b.w)} × ${fmt(b.h)} მმ${info}`
+  $("save").hidden = false
+  setOriginalSize()
+}
+
+// a template from the server: only its size here; the picture and the job come from the server
+const loadRemote = (t) => {
+  source = { name: `${t.brand} ${t.model}`, remote: t, arranged: null }
+  lastRender = null
+  $("mirror").checked = false
+  autoTurn({ w: t.w, h: t.h })
+  $("file-info").textContent = `${t.brand} ${t.model} — ${fmt(t.w)} × ${fmt(t.h)} მმ (სერვერიდან)`
+  // already in the library
+  $("save").hidden = true
   setOriginalSize()
 }
 
@@ -131,23 +253,27 @@ $("file").addEventListener("change", async (e) => {
   e.target.value = ""
 })
 
+const sizeChanged = () => {
+  if (source && source.remote) source.arranged = null
+  drawCut()
+}
 $("width").addEventListener("input", () => {
   if (source && $("lock").checked) {
     const b = baseSize()
     $("height").value = fmt((+$("width").value * b.h) / b.w)
   }
-  drawCut()
+  sizeChanged()
 })
 $("height").addEventListener("input", () => {
   if (source && $("lock").checked) {
     const b = baseSize()
     $("width").value = fmt((+$("height").value * b.w) / b.h)
   }
-  drawCut()
+  sizeChanged()
 })
 $("original").addEventListener("click", setOriginalSize)
 $("rotate").addEventListener("change", setOriginalSize)
-$("mirror").addEventListener("change", drawCut)
+$("mirror").addEventListener("change", sizeChanged)
 for (const id of ["offx", "offy", "paperw", "paperh"]) $(id).addEventListener("input", drawCut)
 const saveSheet = () =>
   api("/api/settings", {
@@ -161,11 +287,11 @@ $("center").addEventListener("change", () => {
 })
 
 // automatic position (the "center" checkbox keeps its old id)
-const updateCentering = (shapes) => {
+const updateCentering = (has) => {
   const on = $("center").checked
   $("offx").disabled = on
   $("offy").disabled = on
-  if (!on || !shapes) return
+  if (!on || !has) return
   // start at the laser cross like the Daqin app: right edge and front edge of the sheet,
   // so the rest of the sheet stays free and the back end stays under the rollers
   $("offx").value = Math.max(0, +(settings.rightMarginMm ?? 1) || 0)
@@ -174,38 +300,105 @@ const updateCentering = (shapes) => {
 
 function placedShapes() {
   const shapes = currentShapes()
-  updateCentering(shapes)
+  updateCentering(!!shapes)
   return shapes ? placeShapes(shapes, +$("offx").value || 0, +$("offy").value || 0) : null
 }
 
-function drawCut() {
-  const svg = $("preview")
-  svg.innerHTML = ""
+// where a server template goes on the cut tab
+const remotePlacement = () => {
+  updateCentering(true)
+  return {
+    mode: "cut",
+    rotate: +$("rotate").value,
+    mirror: $("mirror").checked,
+    width: +$("width").value || 0,
+    height: +$("height").value || 0,
+    arrange_max_len: source.arranged || null,
+    offset_x: +$("offx").value || 0,
+    offset_y: +$("offy").value || 0,
+  }
+}
+
+// the server's picture of the placed template: { key, box, cut_length, image: { png, x, y, w, h } }
+let lastRender = null
+let renderTimer = null
+const renderKey = (placement) => JSON.stringify([source.remote.id, placement])
+const fetchRender = async (placement) => {
+  const key = renderKey(placement)
+  if (lastRender && lastRender.key === key) return lastRender
+  const r = await api(`/api/templates/${source.remote.id}/render`, { method: "POST", body: { placement } })
+  lastRender = { key, ...r }
+  return lastRender
+}
+
+function drawSheet(svg, extentX, extentY) {
   const pw = +$("paperw").value || 80
   const ph = +$("paperh").value || 160
-  const placed = placedShapes()
-  const pb = placed ? bbox(placed) : { maxX: 0, maxY: 0 }
-  const vw = Math.max(pw, pb.maxX) + 20
-  const vh = Math.max(ph, pb.maxY) + 20
+  const vw = Math.max(pw, extentX) + 20
+  const vh = Math.max(ph, extentY) + 20
+  svg.innerHTML = ""
   svg.setAttribute("viewBox", `${-vw + 10} ${-vh + 10} ${vw} ${vh}`)
   el("rect", { x: -pw, y: -ph, width: pw, height: ph, class: "paper" }, svg)
   el("line", { x1: -vw, y1: 0, x2: 10, y2: 0, class: "front" }, svg)
   const t = el("text", { x: -pw / 2, y: 7, class: "label", "text-anchor": "middle" }, svg)
   t.textContent = "წინა მხარე"
   el("path", { d: "M-4 0H4M0 -4V4", class: "origin" }, svg)
+  const roller = rollerMargin()
+  return () => {
+    if (roller > 0) el("line", { x1: -pw, y1: -(ph - roller), x2: 0, y2: -(ph - roller), class: "fold" }, svg)
+  }
+}
+
+const showInfo = (pb, length) => {
+  const problem = sheetProblem(pb)
+  $("preview-info").innerHTML =
+    `ზომა ${fmt(pb.maxX - pb.minX)} × ${fmt(pb.maxY - pb.minY)} მმ · ჭრის სიგრძე ${fmt(length / 10)} სმ` +
+    (problem ? ` · <b class="warn">${problem}</b>` : "")
+}
+
+function drawCut() {
+  const svg = $("preview")
+  if (source && source.remote) return drawRemote()
+  const placed = placedShapes()
+  const pb = placed ? bbox(placed) : { maxX: 0, maxY: 0 }
+  const finish = drawSheet(svg, pb.maxX, pb.maxY)
   if (!placed) {
     $("preview-info").textContent = "გახსენი SVG / DXF ფაილი ან თარგი ბიბლიოთეკიდან."
     return
   }
   el("path", { d: pathD(placed, ([a, b]) => [-a, -b]), class: "shape" }, svg)
-  const roller = rollerMargin()
-  if (roller > 0) {
-    el("line", { x1: -pw, y1: -(ph - roller), x2: 0, y2: -(ph - roller), class: "fold" }, svg)
+  finish()
+  showInfo(pb, cutLength(placed))
+}
+
+function drawRemote() {
+  const svg = $("preview")
+  const placement = remotePlacement()
+  const show = (r) => {
+    const finish = drawSheet(svg, r ? r.box.maxX : 0, r ? r.box.maxY : 0)
+    if (!r) return
+    const img = el("image", { x: r.image.x, y: r.image.y, width: r.image.w, height: r.image.h, preserveAspectRatio: "none" }, svg)
+    img.setAttribute("href", `data:image/png;base64,${r.image.png}`)
+    finish()
+    showInfo(r.box, r.cut_length)
   }
-  const problem = sheetProblem(pb)
-  $("preview-info").innerHTML =
-    `ზომა ${fmt(pb.maxX - pb.minX)} × ${fmt(pb.maxY - pb.minY)} მმ · ჭრის სიგრძე ${fmt(cutLength(placed) / 10)} სმ` +
-    (problem ? ` · <b class="warn">${problem}</b>` : "")
+  // the old picture stays until the new one arrives
+  show(lastRender && source && lastRender.key.startsWith(JSON.stringify([source.remote.id]).slice(0, -1)) ? lastRender : null)
+  clearTimeout(renderTimer)
+  renderTimer = setTimeout(async () => {
+    try {
+      const current = source
+      const r = await fetchRender(placement)
+      if (source === current && renderKey(remotePlacement()) === r.key) show(r)
+    } catch (err) {
+      if (err.message === "arrange_too_long" && source && source.remote) {
+        source.arranged = null
+        say($("message"), `ერთი ნაჭერი ${fmt(usableLength())} მმ-ზე გრძელია და ამ ფურცელზე ვერ ჩაეტევა.`, "error")
+        return drawCut()
+      }
+      $("preview-info").textContent = `სურათი ვერ ჩაიტვირთა: ${errText(err)}`
+    }
+  }, 120)
 }
 
 const rollerMargin = () => Math.max(0, +(settings.rollerMarginMm ?? 8) || 0)
@@ -225,11 +418,24 @@ function sheetProblem(pb) {
   return ""
 }
 
-$("arrange").addEventListener("click", () => {
+$("arrange").addEventListener("click", async () => {
   const msg = $("message")
+  if (!source) return say(msg, "ჯერ გახსენი ფაილი ან თარგი.", "error")
+  const maxLen = usableLength()
+  if (source.remote) {
+    source.arranged = maxLen
+    try {
+      const r = await fetchRender(remotePlacement())
+      const b = r.box
+      if (b.w > (+$("paperw").value || 0)) say(msg, `განლაგებული ნაჭრები ${fmt(b.w)} მმ სიგანისაა — ფურცელზე არ ეტევა.`, "error")
+      else say(msg, `ნაჭრები განლაგდა: ${fmt(b.w)} × ${fmt(b.h)} მმ. შეამოწმე გადახედვაზე და ჭერი.`, "ok")
+    } catch (err) {
+      source.arranged = null
+      say(msg, err.message === "arrange_too_long" ? `ერთი ნაჭერი ${fmt(maxLen)} მმ-ზე გრძელია და ამ ფურცელზე ვერ ჩაეტევა.` : errText(err), "error")
+    }
+    return drawCut()
+  }
   const shapes = currentShapes()
-  if (!shapes) return say(msg, "ჯერ გახსენი ფაილი ან თარგი.", "error")
-  const maxLen = (+$("paperh").value || 0) - rollerMargin() - (+(settings.frontMarginMm ?? 1) || 0)
   const res = arrangePieces(shapes, maxLen)
   if (!res) return say(msg, `ერთი ნაჭერი ${fmt(maxLen)} მმ-ზე გრძელია და ამ ფურცელზე ვერ ჩაეტევა.`, "error")
   const b = bbox(res)
@@ -245,12 +451,37 @@ const sendJob = async (placed, label) => {
     const r = await api("/api/cut", { method: "POST", body: { job: buildJob(placed, settings) } })
     say(msg, `${label}: გაიგზავნა (${r.bytes} ბაიტი).`, "ok")
   } catch (err) {
-    say(msg, `${label}: ${ERR[err.message] || err.message}`, "error")
+    say(msg, `${label}: ${errText(err)}`, "error")
+  }
+  pollStatus()
+}
+
+const cutRemote = async () => {
+  const msg = $("message")
+  const placement = remotePlacement()
+  let r
+  try {
+    r = await fetchRender(placement)
+  } catch (err) {
+    return say(msg, errText(err), "error")
+  }
+  const b = r.box
+  const problem = sheetProblem(b)
+  const text = `ჭრა: ${fmt(b.maxX - b.minX)} × ${fmt(b.maxY - b.minY)} მმ.` + (problem ? `\n\nყურადღება: ${problem}!` : "") + "\n\nდანა ჩაეშვება. გავაგრძელო?"
+  if (!confirm(text)) return
+  try {
+    say(msg, "ჭრა: იგზავნება…")
+    // the job goes from the server through the local server to the cutter, not through this window
+    const res = await api(`/api/templates/${source.remote.id}/cut`, { method: "POST", body: { placement } })
+    say(msg, `ჭრა: გაიგზავნა (${res.bytes} ბაიტი).`, "ok")
+  } catch (err) {
+    say(msg, `ჭრა: ${errText(err)}`, "error")
   }
   pollStatus()
 }
 
 $("cut").addEventListener("click", () => {
+  if (source && source.remote) return cutRemote()
   const placed = placedShapes()
   if (!placed) return say($("message"), "ჯერ გახსენი ფაილი ან თარგი.", "error")
   const b = bbox(placed)
@@ -274,10 +505,11 @@ $("feed").addEventListener("click", async () => {
     await api("/api/cut", { method: "POST", body: { job: "IN U0,0 @;" } })
     say(msg, "ფურცლის გამოგდება გაიგზავნა.", "ok")
   } catch (err) {
-    say(msg, ERR[err.message] || err.message, "error")
+    say(msg, errText(err), "error")
   }
 })
 
+// a file from disk -> a new template on the server
 $("save").addEventListener("click", async () => {
   const msg = $("message")
   const shapes = currentShapes()
@@ -287,26 +519,60 @@ $("save").addEventListener("click", async () => {
   if (!brand || !model) return say(msg, "შეიყვანე ბრენდი და მოდელი.", "error")
   try {
     await api("/api/templates", { method: "POST", body: { brand, model, kind: $("save-kind").value, shapes } })
-    say(msg, `შენახულია: ${brand} ${model}`, "ok")
+    say(msg, `შენახულია სერვერზე: ${brand} ${model}`, "ok")
   } catch (err) {
-    say(msg, `შენახვა ვერ მოხერხდა: ${err.message}`, "error")
+    say(msg, `შენახვა ვერ მოხერხდა: ${errText(err)}`, "error")
   }
 })
 
 // ---------- library ----------
-const thumb = (shapes) => {
-  const b = bbox(shapes)
-  const pad = Math.max(b.w, b.h) * 0.05 + 1
-  return `<svg viewBox="${b.minX - pad} ${b.minY - pad} ${b.w + pad * 2} ${b.h + pad * 2}"><path d="${pathD(shapes)}" class="shape" fill-rule="evenodd"/></svg>`
+// pictures come from the server, one request per template, kept for this session only
+const thumbs = new Map()
+const thumbKey = (t) => `${t.id}|${t.updatedAt || ""}`
+const thumb = (t) => {
+  const url = thumbs.get(thumbKey(t))
+  return url ? `<img src="${url}" alt="">` : `<img data-thumb="${t.id}" alt="">`
+}
+let loadingThumbs = false
+const loadThumbs = async () => {
+  if (loadingThumbs) return
+  loadingThumbs = true
+  try {
+    for (;;) {
+      const imgs = [...document.querySelectorAll("img[data-thumb]")].slice(0, 6)
+      if (!imgs.length) break
+      await Promise.all(
+        imgs.map(async (img) => {
+          const id = img.dataset.thumb
+          img.removeAttribute("data-thumb")
+          const t = library.find((x) => x.id === id)
+          if (!t) return
+          try {
+            const key = thumbKey(t)
+            if (!thumbs.has(key)) thumbs.set(key, await apiBlob(`/api/templates/${id}/thumb`))
+            for (const other of document.querySelectorAll(`img[data-thumb="${id}"]`)) other.removeAttribute("data-thumb")
+            img.src = thumbs.get(key)
+          } catch {}
+        })
+      )
+    }
+  } finally {
+    loadingThumbs = false
+  }
 }
 
 const loadLibrary = async () => {
+  if (!session.signedIn) return
   try {
-    library = await api("/api/templates")
-  } catch {
+    const r = await api("/api/library")
+    library = r.templates
+    catalog = r.catalog
+  } catch (err) {
+    say($("lib-message"), `ბიბლიოთეკა ვერ ჩაიტვირთა: ${errText(err)}`, "error")
     library = []
   }
   renderLibrary()
+  checkOldLibrary()
 }
 
 // ----- library levels: device type → brand → series → model → templates -----
@@ -342,30 +608,29 @@ let libSide = "all"
 const favFirst = (list) => [...list.filter((t) => t.favorite), ...list.filter((t) => !t.favorite)]
 
 const templateCard = (t, showName) => {
-  const b = bbox(t.shapes)
   const n = naming(t)
+  const manage = session.canManage
   return `<div class="card-t${t.favorite ? " fav" : ""}">
     <button type="button" class="fav-btn" data-fav="${t.id}" title="${t.favorite ? "რჩეულიდან ამოღება" : "რჩეულად მონიშვნა — ყოველთვის პირველი იქნება"}" aria-pressed="${t.favorite ? "true" : "false"}"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></button>
-    <div class="thumb">${thumb(t.shapes)}</div>
+    <div class="thumb">${thumb(t)}</div>
     <div class="body">
       <div class="title">${esc(showName ? `${n.device} — ${n.variant}` : n.variant)}</div>
-      <div class="meta"><span class="badge">${fmt(b.w)} × ${fmt(b.h)} მმ</span></div>
+      <div class="meta"><span class="badge">${fmt(t.w)} × ${fmt(t.h)} მმ</span></div>
       <div class="acts">
         <button data-act="use" data-id="${t.id}" class="primary" title="ჭრის ჩანართში გახსნა">ჭრა</button>
         <button data-act="print" data-id="${t.id}" title="ბეჭდვის ჩანართში გახსნა">ბეჭდვა</button>
-        ${t.params ? `<button data-act="edit" data-id="${t.id}" title="რედაქტირება">✎</button>` : ""}
-        <button data-act="del" data-id="${t.id}" class="danger" title="წაშლა">✕</button>
+        ${manage && t.editable ? `<button data-act="edit" data-id="${t.id}" title="რედაქტირება">✎</button>` : ""}
+        ${manage ? `<button data-act="del" data-id="${t.id}" class="danger" title="წაშლა">✕</button>` : ""}
       </div>
     </div>
   </div>`
 }
 
 const groupTile = (level, value, label, list) => {
-  const icon = level === "kind" ? `<svg viewBox="0 0 24 24" class="kind-icon">${KIND_ICON[value] || KIND_ICON.other}</svg>` : thumb(list[0].shapes)
-  const sub = level === "device" ? `${list.length} თარგი` : `${list.length} თარგი`
+  const icon = level === "kind" ? `<svg viewBox="0 0 24 24" class="kind-icon">${KIND_ICON[value] || KIND_ICON.other}</svg>` : thumb(list[0])
   return `<button class="tile" data-level="${level}" data-value="${esc(value)}">
     <div class="tile-thumb">${icon}</div>
-    <div class="tile-body"><div class="tile-title">${esc(label)}</div><div class="muted small">${sub}</div></div>
+    <div class="tile-body"><div class="tile-title">${esc(label)}</div><div class="muted small">${list.length} თარგი</div></div>
   </button>`
 }
 
@@ -377,10 +642,62 @@ const renderCrumbs = () => {
     const label = lv === "kind" ? KIND[v] || v : v
     parts.push(`<span class="sep">›</span><button data-crumb="${i}" class="${LEVELS.slice(i + 1).some((l) => libNav[l]) ? "" : "on"}">${esc(label)}</button>`)
   })
+  // rename the deepest open brand / series / model (same id: the site keeps its page and URL)
+  const deepest = [...LEVELS].reverse().find((lv) => libNav[lv])
+  if (session.canManage && deepest && deepest !== "kind" && nodeOf(deepest)) parts.push(`<button data-rename="${deepest}" class="rename">გადარქმევა</button>`)
   $("lib-crumbs").innerHTML = parts.join("")
 }
 
+// the catalog node behind an open library level
+const RENAME_LEVEL = { brand: "brand", series: "series", device: "model" }
+const nodeOf = (lv) => {
+  const t = library.find((x) => {
+    const n = naming(x)
+    return LEVELS.slice(0, LEVELS.indexOf(lv) + 1).every((l) => n[l] === libNav[l])
+  })
+  const model = t && catalog.models.find((m) => m.id === t.modelId)
+  const series = model && catalog.series.find((x) => x.id === model.seriesId)
+  const brand = series && catalog.brands.find((b) => b.id === series.brandId)
+  return { brand, series, device: model }[lv] || null
+}
+let renaming = null
+const closeRename = () => {
+  renaming = null
+  $("lib-rename").hidden = true
+}
+$("rename-cancel").addEventListener("click", closeRename)
+const saveRename = async () => {
+  if (!renaming) return
+  const name = $("rename-input").value.trim()
+  if (!name) return say($("lib-message"), "შეიყვანეთ სახელი.", "error")
+  try {
+    await api("/api/catalog/rename", { method: "POST", body: { level: RENAME_LEVEL[renaming.lv], id: renaming.id, name } })
+    libNav[renaming.lv] = name
+    closeRename()
+    say($("lib-message"), "სახელი შეიცვალა. საიტზე თავისით გადავა (ბმული იგივე რჩება).", "ok")
+    loadLibrary()
+  } catch (err) {
+    say($("lib-message"), err.message === "cutter:name_taken" ? "ამ სახელით აქ უკვე არის." : `ვერ შეინახა: ${errText(err)}`, "error")
+  }
+}
+$("rename-save").addEventListener("click", saveRename)
+$("rename-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") saveRename()
+  if (e.key === "Escape") closeRename()
+})
+
 $("lib-crumbs").addEventListener("click", (e) => {
+  const r = e.target.closest("button[data-rename]")
+  if (r) {
+    const node = nodeOf(r.dataset.rename)
+    if (!node) return
+    renaming = { lv: r.dataset.rename, id: node.id }
+    $("lib-rename").hidden = false
+    $("rename-input").value = node.name
+    $("rename-input").focus()
+    return
+  }
+  closeRename()
   const b = e.target.closest("button[data-crumb]")
   if (!b) return
   const i = +b.dataset.crumb
@@ -391,6 +708,11 @@ $("lib-crumbs").addEventListener("click", (e) => {
 })
 
 const renderLibrary = () => {
+  renderLibraryHtml()
+  loadThumbs()
+}
+
+const renderLibraryHtml = () => {
   const q = $("search").value.trim().toLowerCase()
   renderCrumbs()
   $("lib-crumbs").style.visibility = q ? "hidden" : ""
@@ -435,7 +757,7 @@ const renderLibrary = () => {
   // a level with a single choice is skipped (e.g. only one series of a brand)
   if (groups.size === 1 && level !== "kind") {
     libNav[level] = [...groups.keys()][0]
-    return renderLibrary()
+    return renderLibraryHtml()
   }
   $("library").innerHTML = `<div class="grid tiles">${order
     .filter((v) => groups.has(v))
@@ -454,7 +776,7 @@ $("library").addEventListener("click", (e) => {
     api(`/api/templates/${t.id}/favorite`, { method: "POST", body: { favorite } }).catch(() => {
       t.favorite = !favorite
       renderLibrary()
-      say($("lib-message"), "რჩეული ვერ შეინახა. დახურეთ და ხელახლა გახსენით აპი.", "error")
+      say($("lib-message"), "რჩეული ვერ შეინახა.", "error")
     })
     return
   }
@@ -469,30 +791,6 @@ $("library").addEventListener("click", (e) => {
   libNav[tile.dataset.level] = tile.dataset.value
   renderLibrary()
 })
-$("export").addEventListener("click", async () => {
-  const templates = await api("/api/templates")
-  const blob = new Blob([JSON.stringify({ app: "skin-cutter", version: 1, templates }, null, 1)], { type: "application/json" })
-  const a = document.createElement("a")
-  a.href = URL.createObjectURL(blob)
-  a.download = `skin-cutter-templates-${new Date().toISOString().slice(0, 10)}.json`
-  a.click()
-  URL.revokeObjectURL(a.href)
-  say($("lib-message"), `ექსპორტი: ${templates.length} თარგი.`, "ok")
-})
-
-$("import").addEventListener("change", async (e) => {
-  const f = e.target.files[0]
-  e.target.value = ""
-  if (!f) return
-  try {
-    const data = JSON.parse(await f.text())
-    const r = await api("/api/templates/import", { method: "POST", body: { templates: data.templates || data } })
-    say($("lib-message"), `იმპორტი: ${r.imported} თარგი.`, "ok")
-    loadLibrary()
-  } catch {
-    say($("lib-message"), "ფაილი ვერ წავიკითხე. საჭიროა „ბიბლიოთეკის ექსპორტით“ შექმნილი .json.", "error")
-  }
-})
 
 $("search").addEventListener("input", renderLibrary)
 $("filter-kind").addEventListener("change", renderLibrary)
@@ -503,7 +801,7 @@ $("library").addEventListener("click", async (e) => {
   const t = library.find((x) => x.id === btn.dataset.id)
   if (!t) return
   if (btn.dataset.act === "use") {
-    loadShapes(`${t.brand} ${t.model}`, t.shapes)
+    loadRemote(t)
     $("save-brand").value = t.brand
     $("save-model").value = t.model
     $("save-kind").value = t.kind
@@ -512,10 +810,50 @@ $("library").addEventListener("click", async (e) => {
     showTab("print")
     selectForPrint(t.id)
   } else if (btn.dataset.act === "edit") {
-    openEditor(t)
-    showTab("editor")
-  } else if (btn.dataset.act === "del" && confirm(`წავშალო „${t.brand} ${t.model}“?`)) {
-    await api(`/api/templates/${t.id}`, { method: "DELETE" })
+    try {
+      const data = await api(`/api/templates/${t.id}`)
+      openEditor({ ...t, params: data.params, notes: data.notes })
+      showTab("editor")
+    } catch (err) {
+      say($("lib-message"), errText(err), "error")
+    }
+  } else if (btn.dataset.act === "del" && confirm(`წავშალო „${t.brand} ${t.model}“? სერვერიდან წაიშლება, საიტზე მოდელი, თუ სხვა თარგი არ აქვს, დაიმალება.`)) {
+    try {
+      await api(`/api/templates/${t.id}`, { method: "DELETE" })
+      if (source && source.remote && source.remote.id === t.id) {
+        source = null
+        drawCut()
+      }
+    } catch (err) {
+      say($("lib-message"), errText(err), "error")
+    }
+    loadLibrary()
+  }
+})
+
+// ----- templates an older version kept on this computer: upload, then they are deleted here -----
+const checkOldLibrary = async () => {
+  try {
+    const { count } = await api("/api/old-library")
+    $("old-lib").hidden = !count
+    $("old-lib-count").textContent = count
+    $("old-lib-upload").disabled = !session.canManage
+    if (count && !session.canManage) say($("old-lib-message"), "ატვირთვას სჭირდება უფლება „თარგების მართვა“.", "error")
+  } catch {}
+}
+$("old-lib-upload").addEventListener("click", async () => {
+  const btn = $("old-lib-upload")
+  const msg = $("old-lib-message")
+  btn.disabled = true
+  say(msg, "იტვირთება სერვერზე…")
+  try {
+    const r = await api("/api/old-library/upload", { method: "POST" })
+    const failed = r.failed && r.failed.length ? ` ვერ აიტვირთა ${r.failed.length}: ${r.failed.map((f) => f.name).join(", ")} (ისინი ამ კომპიუტერზე დარჩა).` : ""
+    say(msg, `სერვერზე აიტვირთა და აქედან წაიშალა ${r.deleted} თარგი.${failed}`, failed ? "error" : "ok")
+  } catch (err) {
+    say(msg, `ვერ აიტვირთა: ${errText(err)}. ამ კომპიუტერიდან არაფერი წაშლილა.`, "error")
+  } finally {
+    btn.disabled = false
     loadLibrary()
   }
 })
@@ -697,9 +1035,9 @@ $("ed-save").addEventListener("click", async () => {
       body: { id: editingId, brand, model, kind: $("ed-kind").value, notes: $("ed-notes").value, params, shapes: buildTemplate(params) },
     })
     editingId = t.id
-    say(msg, `შენახულია: ${brand} ${model}`, "ok")
+    say(msg, `შენახულია სერვერზე: ${brand} ${model}`, "ok")
   } catch (err) {
-    say(msg, `შენახვა ვერ მოხერხდა: ${err.message}`, "error")
+    say(msg, `შენახვა ვერ მოხერხდა: ${errText(err)}`, "error")
   }
 })
 
@@ -736,9 +1074,10 @@ const readSettingsForm = () => ({
 $("set-save").addEventListener("click", async () => {
   try {
     settings = await api("/api/settings", { method: "POST", body: readSettingsForm() })
+    fillSettings()
     say($("set-message"), "შენახულია.", "ok")
   } catch (err) {
-    say($("set-message"), err.message, "error")
+    say($("set-message"), errText(err), "error")
   }
 })
 
@@ -751,16 +1090,19 @@ $("orient").addEventListener("click", async () => {
     await api("/api/cut", { method: "POST", body: { job: buildJob(L, settings) } })
     say(msg, "გაიგზავნა. გრძელი ხაზი უნდა იყოს წინა კიდის გასწვრივ, ჯვრიდან მარცხნივ; მოკლე — უკან.", "ok")
   } catch (err) {
-    say(msg, ERR[err.message] || err.message, "error")
+    say(msg, errText(err), "error")
   }
 })
 
 // ---------- start ----------
 mountJog($("jog-cut"), (text, kind = "error") => say($("message"), text, kind))
 api("/api/version").then((v) => ($("version").textContent = v.version ? `v${v.version}` : "")).catch(() => {})
-api("/api/settings").then((s) => {
+api("/api/settings").then(async (s) => {
   settings = s
   fillSettings()
   drawCut()
+  const st = await api("/api/session").catch(() => ({ signedIn: false }))
+  if (st.signedIn) signedIn(st)
+  else showLogin()
 })
 openEditor(null)

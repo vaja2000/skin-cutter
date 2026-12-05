@@ -47,7 +47,11 @@ const installKeys = (onMessage) => {
 }
 
 const post = (url, body) =>
-  fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+  fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-app-key": sessionStorage.getItem("skin-cutter-key") || "" },
+    body: JSON.stringify(body || {}),
+  })
 
 export const mountJog = (host, onMessage = () => {}) => {
   host.classList.add("jog")

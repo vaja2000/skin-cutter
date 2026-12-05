@@ -9,6 +9,18 @@ const os = require("os")
 // bytes (never re-encoded), saved next to a temporary HTML page and printed at 100 % on a page of
 // exactly the sheet's size.
 const IMAGE_EXT = /^(jpg|jpeg|png|webp|bmp|gif|tif|tiff)$/i
+// a template's outline must not end up in a file: no PDF, no "print to file" printers
+const VIRTUAL_PRINTER = /pdf|xps|onenote|fax|writer|document|image|file/i
+
+let server = null
+
+// A sheet with a template from the server: its outline comes into the page here, for this one
+// print (the window only has "__SCHEME__" placeholders).
+const withScheme = async (job) => {
+  if (!job.scheme) return job
+  const d = await server.printScheme(job.scheme)
+  return { ...job, svg: String(job.svg).split("__SCHEME__").join(d) }
+}
 
 const preparePrintPage = (job) => {
   const w = Number(job.widthMm)
@@ -72,8 +84,13 @@ ipcMain.handle("printer-preferences", async (event, name) => {
   return { ok: true }
 })
 
-ipcMain.handle("print-sheet", (event, job) =>
-  withPrintWindow(
+ipcMain.handle("print-sheet", async (event, raw) => {
+  if (raw && raw.scheme) {
+    if (raw.showDialog || !raw.deviceName) return { ok: false, reason: "choose_printer" }
+    if (VIRTUAL_PRINTER.test(raw.deviceName)) return { ok: false, reason: "virtual_printer" }
+  }
+  const job = await withScheme(raw)
+  return withPrintWindow(
     job,
     (pw, w, h) =>
       new Promise((resolve) => {
@@ -95,9 +112,10 @@ ipcMain.handle("print-sheet", (event, job) =>
         )
       })
   )
-)
+})
 
 ipcMain.handle("pdf-sheet", async (event, job) => {
+  if (job && job.scheme) return { ok: false, reason: "template_pdf" }
   const owner = BrowserWindow.fromWebContents(event.sender)
   const { canceled, filePath } = await dialog.showSaveDialog(owner, {
     title: "PDF-ის შენახვა",
@@ -138,7 +156,7 @@ const setupUpdates = (getWindow) => {
       cancelId: 1,
       title: "Skin Cutter",
       message: `ახალი ვერსია ${info.version} ჩამოიტვირთა.`,
-      detail: "გადატვირთვისას დაყენდება. თარგები და პარამეტრები შენარჩუნდება. თუ ახლა არა — დაყენდება აპის დახურვისას.",
+      detail: "გადატვირთვისას დაყენდება. პარამეტრები შენარჩუნდება. თუ ახლა არა — დაყენდება აპის დახურვისას.",
     })
     if (response === 0) autoUpdater.quitAndInstall()
   })
@@ -161,28 +179,13 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   app.whenReady().then(async () => {
-    // templates and settings live in %APPDATA%\Skin Cutter, so updates never touch them
+    // settings live in %APPDATA% (Skin Cutter), so updates never touch them; the templates are on
+    // the b2skin server (sign-in at start), never on this computer
     const dataDir = app.getPath("userData")
-    fs.mkdirSync(path.join(dataDir, "templates"), { recursive: true })
-
-    // first run on this laptop: bring over what the browser version saved next to the code
-    const oldData = path.join(__dirname, "data")
-    if (!app.isPackaged && fs.existsSync(oldData)) {
-      const oldSettings = path.join(oldData, "settings.json")
-      const newSettings = path.join(dataDir, "settings.json")
-      if (fs.existsSync(oldSettings) && !fs.existsSync(newSettings)) fs.copyFileSync(oldSettings, newSettings)
-      const oldTemplates = path.join(oldData, "templates")
-      if (fs.existsSync(oldTemplates)) {
-        for (const f of fs.readdirSync(oldTemplates)) {
-          const to = path.join(dataDir, "templates", f)
-          if (!fs.existsSync(to)) fs.copyFileSync(path.join(oldTemplates, f), to)
-        }
-      }
-    }
-
     process.env.SKIN_CUTTER_DATA = dataDir
     process.env.PORT = "0"
-    const port = await require("./server.js")
+    server = require("./server.js")
+    const port = await server.ready
 
     Menu.setApplicationMenu(null)
     win = new BrowserWindow({
@@ -193,16 +196,23 @@ if (!app.requestSingleInstanceLock()) {
       title: "Skin Cutter",
       icon: path.join(__dirname, "build", "icon.png"),
       autoHideMenuBar: true,
-      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, "preload.js") },
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        preload: path.join(__dirname, "preload.js"),
+        // the installed app has no developer tools (they would show the cut jobs)
+        devTools: !app.isPackaged,
+      },
     })
 
-    // F5 / Ctrl+R reloads, Ctrl+Shift+I opens dev tools (no menu bar)
+    // F5 / Ctrl+R reloads, Ctrl+Shift+I opens dev tools (no menu bar; dev tools only when run from the project folder)
     win.webContents.on("before-input-event", (event, input) => {
       if (input.type !== "keyDown") return
       if (input.key === "F5" || (input.control && input.key.toLowerCase() === "r")) {
         win.webContents.reloadIgnoringCache()
         event.preventDefault()
-      } else if (input.control && input.shift && input.key.toLowerCase() === "i") {
+      } else if (!app.isPackaged && input.control && input.shift && input.key.toLowerCase() === "i") {
         win.webContents.toggleDevTools()
         event.preventDefault()
       }
@@ -214,7 +224,13 @@ if (!app.requestSingleInstanceLock()) {
       return { action: "deny" }
     })
 
-    win.loadURL(`http://127.0.0.1:${port}/`)
+    // the window stays on the app's own pages
+    const home = `http://127.0.0.1:${port}/`
+    win.webContents.on("will-navigate", (event, url) => {
+      if (!url.startsWith(home)) event.preventDefault()
+    })
+    // the key that lets the window (and only it) use the local server
+    win.loadURL(`${home}#k=${server.appKey}`)
     setupUpdates(() => win)
   })
 

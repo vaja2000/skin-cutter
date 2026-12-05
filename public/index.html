@@ -41,8 +41,35 @@
     <button data-tab="editor"><svg><use href="#i-pen"/></svg>ახალი თარგი</button>
     <button data-tab="settings"><svg><use href="#i-gear"/></svg>პარამეტრები</button>
   </nav>
-  <div id="status" class="pill">…</div>
+  <div class="top-right">
+    <div id="status" class="pill">…</div>
+    <div id="account" class="account" hidden><span id="account-email"></span><button id="sign-out" class="ghost small-btn">გასვლა</button></div>
+  </div>
 </header>
+
+<!-- SIGN-IN: the templates are on the b2skin server; nothing works without it -->
+<div id="login" class="login" hidden>
+  <form id="login-form" class="login-card" autocomplete="on">
+    <img class="logo" src="logo.png" alt="B2 Skin">
+    <h2>შესვლა</h2>
+    <p class="muted small">b2skin.ge-ს ადმინის ანგარიში (საჭიროა უფლება „საჭრელის აპი“). თარგები სერვერზეა და ამ კომპიუტერში არ ინახება.</p>
+    <div id="login-step-1">
+      <label>ელფოსტა<input type="email" id="login-email" autocomplete="username" spellcheck="false" required></label>
+      <label>პაროლი<input type="password" id="login-password" autocomplete="current-password" required></label>
+    </div>
+    <div id="login-step-2" hidden>
+      <label>კოდი ავთენტიფიკატორიდან<input id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="40" spellcheck="false"></label>
+      <p class="muted small">6 ციფრი Google Authenticator-იდან (ან სხვა აპიდან). ტელეფონი არ გაქვთ? ჩაწერეთ აღდგენის კოდი.</p>
+    </div>
+    <p id="login-message" class="message"></p>
+    <button id="login-submit" class="primary big" type="submit">შესვლა</button>
+    <button id="login-back" class="ghost" type="button" hidden>უკან</button>
+    <details class="login-server">
+      <summary class="muted small">სერვერი</summary>
+      <input type="text" id="login-server" placeholder="https://api.b2skin.ge" spellcheck="false">
+    </details>
+  </form>
+</div>
 
 <main>
   <!-- CUT -->
@@ -202,10 +229,19 @@
           <option value="">ყველა</option><option value="phone">ტელეფონი</option><option value="tablet">პლანშეტი</option>
           <option value="laptop">ლეპტოპი</option><option value="watch">საათი</option><option value="other">სხვა</option>
         </select>
-        <button id="export" class="ghost">ექსპორტი</button>
-        <label class="ghost-btn">იმპორტი<input type="file" id="import" accept=".json" hidden></label>
+      </div>
+      <div id="old-lib" class="card old-lib" hidden>
+        <h3>ამ კომპიუტერზე ძველი თარგებია</h3>
+        <p class="muted small">წინა ვერსიამ <b id="old-lib-count"></b> თარგი ამ კომპიუტერზე შეინახა. ატვირთეთ სერვერზე: ატვირთვის და შემოწმების შემდეგ ამ კომპიუტერიდან წაიშლება.</p>
+        <button id="old-lib-upload" class="primary">ატვირთვა სერვერზე</button>
+        <p id="old-lib-message" class="message"></p>
       </div>
       <nav id="lib-crumbs" class="crumbs"></nav>
+      <div id="lib-rename" class="rename-row" hidden>
+        <input id="rename-input" maxlength="120" spellcheck="false">
+        <button id="rename-save" class="primary">შენახვა</button>
+        <button id="rename-cancel" class="ghost">გაუქმება</button>
+      </div>
       <p id="lib-message" class="message"></p>
       <div id="library"></div>
     </div>
@@ -324,6 +360,11 @@
         <label class="check"><input type="checkbox" id="set-invy"> Y-ის შებრუნება</label>
         <p class="muted small">„ორიენტაციის ტესტი“: L ფორმა — 30 მმ ჯვრიდან მარცხნივ, 10 მმ უკან.</p>
         <button id="orient" class="ghost">ორიენტაციის ტესტი</button>
+      </div>
+      <div class="card">
+        <h3>სერვერი (b2skin.ge)</h3>
+        <p class="muted small">თარგები ინახება სერვერზე და ამ კომპიუტერზე არ ჩამოიტვირთება: აპი იღებს მხოლოდ სურათს და, ჭრისას, აპარატის ბრძანებას. ბიბლიოთეკის მოდელები საიტზე თავისით ჩნდება.</p>
+        <p id="set-account" class="small"></p>
       </div>
       <div class="settings-actions">
         <button id="set-save" class="primary big">შენახვა</button>

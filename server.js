@@ -1,20 +1,29 @@
 // Skin Cutter: local server for the IDskin B158 cutter.
 // Runs only on this laptop (127.0.0.1). Node built-ins only, no npm packages.
+// The cut templates live on the b2skin server (lib/remote.js): this computer keeps none of them.
 const http = require("http")
 const fs = require("fs")
 const path = require("path")
 const os = require("os")
 const crypto = require("crypto")
 const { spawn } = require("child_process")
+const { createRemote, cleanServer, DEFAULT_SERVER } = require("./lib/remote")
+const catalogLib = require("./lib/catalog")
 
 const PORT = Number(process.env.PORT ?? 4545)
 const ROOT = __dirname
 const PUBLIC = path.join(ROOT, "public")
 // the desktop app passes its user-data folder; plain `node server.js` keeps data next to the code
 const DATA = process.env.SKIN_CUTTER_DATA || path.join(ROOT, "data")
-const TEMPLATES = path.join(DATA, "templates")
 const SETTINGS = path.join(DATA, "settings.json")
+// what older versions kept on this computer; moved to the server once ("ატვირთვა სერვერზე"), then deleted
+const OLD_TEMPLATES = path.join(DATA, "templates")
+const OLD_FILES = [path.join(DATA, "catalog.json"), path.join(DATA, "site-sync.json")]
 // PowerShell cannot read inside app.asar, so lib/ is unpacked next to it in the installed app (see agentPath)
+
+// Only the app's own window may use this server: it gets this key from the desktop shell (URL
+// hash), other programs and web pages on this computer don't know it.
+const APP_KEY = crypto.randomBytes(24).toString("hex")
 
 const DEFAULT_SETTINGS = {
   unitsPerMm: 40, // confirmed 2026-12-01: 300 units = 7.5 mm
@@ -40,9 +49,12 @@ const DEFAULT_SETTINGS = {
   cutOffsetBackMm: 0,
   frontMarginMm: 1, // automatic position: start this far back from the laser cross (the sheet's front edge)
   rightMarginMm: 1, // automatic position: start this far left of the laser cross (the sheet's right edge)
+  // the b2skin server: sign-in and templates
+  siteUrl: DEFAULT_SERVER,
+  lastEmail: "",
 }
 
-fs.mkdirSync(TEMPLATES, { recursive: true })
+fs.mkdirSync(DATA, { recursive: true })
 
 const readJson = (file, fallback) => {
   try {
@@ -52,7 +64,136 @@ const readJson = (file, fallback) => {
   }
 }
 
-const getSettings = () => ({ ...DEFAULT_SETTINGS, ...readJson(SETTINGS, {}) })
+const getSettings = () => {
+  const { siteKey, siteSync, ...saved } = readJson(SETTINGS, {})
+  return { ...DEFAULT_SETTINGS, ...saved }
+}
+const saveSettings = (next) => {
+  const { siteKey, siteSync, ...rest } = next
+  fs.writeFileSync(SETTINGS, JSON.stringify(rest, null, 2))
+}
+
+const remote = createRemote()
+
+// machine settings that go with a cut job (they belong to this cutter, not to the template)
+const machineSettings = () => {
+  const s = getSettings()
+  return {
+    unitsPerMm: s.unitsPerMm,
+    overcutMm: s.overcutMm,
+    cutOffsetLeftMm: s.cutOffsetLeftMm,
+    cutOffsetBackMm: s.cutOffsetBackMm,
+    swapAxes: !!s.swapAxes,
+    invertX: !!s.invertX,
+    invertY: !!s.invertY,
+  }
+}
+
+// ----- the server's library -> what the window lists (names, sizes; no outlines) -----
+const libraryView = (data) => {
+  const nodes = new Map((data.nodes || []).map((n) => [n.id, n]))
+  const catalog = { brands: [], series: [], models: [] }
+  for (const n of nodes.values()) {
+    if (n.level === "brand") catalog.brands.push({ id: n.id, kind: n.kind, name: n.name })
+    if (n.level === "series") catalog.series.push({ id: n.id, brandId: n.parent_id, name: n.name })
+    if (n.level === "model") catalog.models.push({ id: n.id, seriesId: n.parent_id, name: n.name })
+  }
+  const templates = []
+  for (const t of data.templates || []) {
+    const model = nodes.get(t.model_id)
+    const series = model && nodes.get(model.parent_id)
+    const brand = series && nodes.get(series.parent_id)
+    if (!brand) continue
+    templates.push({
+      id: t.id,
+      modelId: model.id,
+      kind: brand.kind || "other",
+      brand: brand.name,
+      series: series.name,
+      device: model.name,
+      variant: t.variant,
+      model: `${model.name} — ${t.variant}`,
+      side: t.side || undefined,
+      favorite: !!t.favorite,
+      w: t.width,
+      h: t.height,
+      editable: !!t.editable,
+      updatedAt: t.updated_at || "",
+    })
+  }
+  templates.sort((a, b) => `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`, undefined, { numeric: true }))
+  return { templates, catalog }
+}
+
+// ----- one-time move of an older version's local library to the server -----
+const readOldTemplates = () => {
+  if (!fs.existsSync(OLD_TEMPLATES)) return []
+  return fs
+    .readdirSync(OLD_TEMPLATES)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => readJson(path.join(OLD_TEMPLATES, f), null))
+    .filter((t) => t && safeId(t.id) && t.brand && t.model && Array.isArray(t.shapes) && t.shapes.length)
+}
+
+const toUpload = (t) => ({
+  id: t.id,
+  kind: catalogLib.KINDS.includes(t.kind) ? t.kind : "other",
+  brand: String(t.brand).slice(0, 60),
+  model: String(t.model).slice(0, 200),
+  ...(t.series ? { series: String(t.series).slice(0, 120) } : {}),
+  ...(t.device ? { device: String(t.device).slice(0, 120) } : {}),
+  ...(t.variant ? { variant: String(t.variant).slice(0, 120) } : {}),
+  ...(t.side === "front" || t.side === "back" ? { side: t.side } : {}),
+  notes: t.notes ? String(t.notes).slice(0, 2000) : null,
+  params: t.params && typeof t.params === "object" ? t.params : null,
+  shapes: t.shapes,
+  favorite: t.favorite === true,
+})
+
+const BATCH = 20
+
+const uploadOldLibrary = async () => {
+  const templates = readOldTemplates()
+  if (!templates.length) return { uploaded: 0, failed: [], deleted: 0 }
+  // the same brand / series / model ids the site's catalog already knows
+  const catalog = catalogLib.fixCatalog(readJson(OLD_FILES[0], null))
+  catalogLib.assignModels(catalog, templates)
+  const failed = []
+  const sendBatch = (list) => remote.request("POST", "/admin/cutter/import", { catalog, templates: list.map(toUpload) })
+  for (let i = 0; i < templates.length; i += BATCH) {
+    const batch = templates.slice(i, i + BATCH)
+    try {
+      await sendBatch(batch)
+    } catch (e) {
+      if (e.status === 401 || e.status === 403 || e.status === 502) throw e
+      // one by one, to find the file the server refused
+      for (const t of batch) {
+        try {
+          await sendBatch([t])
+        } catch (err) {
+          if (err.status === 401 || err.status === 403 || err.status === 502) throw err
+          failed.push({ id: t.id, name: `${t.brand} ${t.model}`, error: err.code || String(err.message) })
+        }
+      }
+    }
+  }
+  // delete only what the server really has now
+  const onServer = new Set(((await remote.request("GET", "/admin/cutter/library")).templates || []).map((t) => t.id))
+  let deleted = 0
+  for (const t of templates) {
+    if (!onServer.has(t.id)) continue
+    fs.rmSync(path.join(OLD_TEMPLATES, `${t.id}.json`), { force: true })
+    deleted++
+  }
+  if (!readOldTemplates().length) {
+    for (const f of OLD_FILES) fs.rmSync(f, { force: true })
+    try {
+      if (!fs.readdirSync(OLD_TEMPLATES).length) fs.rmdirSync(OLD_TEMPLATES)
+    } catch {}
+  }
+  // uploaded = this computer's templates that are now on the server (and were deleted here)
+  return { uploaded: deleted, failed, deleted }
+}
 
 // One long-running PowerShell helper (lib/agent.ps1) talks to the cutter. Commands are queued and
 // answered line by line, so the arrow buttons start and stop the machine without delay.
@@ -154,6 +295,47 @@ const MIME = {
   ".ttf": "font/ttf",
 }
 
+// the template's cut job comes from the server and goes straight to the cutter: the window
+// never gets it
+const sendToCutter = async (job) => {
+  if (typeof job !== "string" || !JOB_PATTERN.test(job) || !job.startsWith("IN ") || !job.endsWith("@;")) {
+    return [400, { error: "bad_job" }]
+  }
+  if (sending) return [409, { error: "busy" }]
+  sending = true
+  const tmp = path.join(os.tmpdir(), `skin-cutter-${crypto.randomUUID()}.txt`)
+  try {
+    fs.writeFileSync(tmp, job, "ascii")
+    const out = await agentCmd(`SEND ${tmp}`)
+    return [200, { ok: true, result: out, bytes: job.length }]
+  } catch (e) {
+    const msg = String(e.message)
+    return [500, { error: msg.includes("cutter_not_found") ? "not_connected" : "send_failed", detail: msg }]
+  } finally {
+    sending = false
+    fs.rm(tmp, () => {})
+  }
+}
+
+const remoteError = (res, e) => {
+  if (e && e.code) return send(res, e.status || 500, { error: e.code })
+  throw e
+}
+
+const PLACEMENT_KEYS = {
+  cut: ["mode", "rotate", "mirror", "width", "height", "arrange_max_len", "offset_x", "offset_y"],
+  print: ["mode", "rotate", "mark_x", "mark_y", "gap"],
+}
+const cleanPlacement = (p) => {
+  const keys = p && PLACEMENT_KEYS[p.mode]
+  if (!keys) return null
+  const out = {}
+  for (const k of keys) if (p[k] !== undefined) out[k] = p[k]
+  return out
+}
+
+const TEMPLATE_PATH = /^\/api\/templates\/([a-z0-9-]{1,64})(\/(favorite|thumb|render|cut))?$/
+
 const api = async (req, res, url) => {
   const p = url.pathname
 
@@ -180,15 +362,45 @@ const api = async (req, res, url) => {
       for (const key of Object.keys(DEFAULT_SETTINGS)) {
         if (!(key in body)) continue
         const def = DEFAULT_SETTINGS[key]
-        if (typeof def === "boolean") next[key] = Boolean(body[key])
+        if (key === "siteUrl") {
+          const url = cleanServer(body.siteUrl)
+          if (!url) return send(res, 400, { error: "bad_site_url" })
+          next.siteUrl = url
+        } else if (key === "lastEmail") next.lastEmail = String(body.lastEmail || "").trim().slice(0, 200)
+        else if (typeof def === "boolean") next[key] = Boolean(body[key])
         else {
           const n = Number(body[key])
           const min = key.startsWith("cutOffset") ? -20 : 0 // corrections may be negative
           if (Number.isFinite(n) && n >= min && n < 10000) next[key] = n
         }
       }
-      fs.writeFileSync(SETTINGS, JSON.stringify(next, null, 2))
-      return send(res, 200, next)
+      saveSettings(next)
+      return send(res, 200, getSettings())
+    }
+  }
+
+  // ----- sign-in to the b2skin server -----
+  if (p === "/api/session") {
+    try {
+      if (req.method === "GET") return send(res, 200, remote.status())
+      if (req.method === "DELETE") return send(res, 200, remote.signOut())
+      if (req.method === "POST") {
+        const { email, password } = await readBody(req)
+        const s = getSettings()
+        const r = await remote.signIn({ server: s.siteUrl, email, password })
+        saveSettings({ ...s, lastEmail: String(email || "").trim().slice(0, 200) })
+        return send(res, 200, r)
+      }
+    } catch (e) {
+      return remoteError(res, e)
+    }
+  }
+  if (p === "/api/session/code" && req.method === "POST") {
+    try {
+      const { code } = await readBody(req)
+      return send(res, 200, await remote.verifyCode({ code }))
+    } catch (e) {
+      return remoteError(res, e)
     }
   }
 
@@ -229,136 +441,104 @@ const api = async (req, res, url) => {
     }
   }
 
+  // a job made in the window: test square, feed, orientation test, an SVG / DXF file opened from disk
   if (p === "/api/cut" && req.method === "POST") {
     const { job } = await readBody(req)
-    if (typeof job !== "string" || !JOB_PATTERN.test(job) || !job.startsWith("IN ") || !job.endsWith("@;")) {
-      return send(res, 400, { error: "bad_job" })
-    }
-    if (sending) return send(res, 409, { error: "busy" })
-    sending = true
-    const tmp = path.join(os.tmpdir(), `skin-cutter-${crypto.randomUUID()}.txt`)
-    try {
-      fs.writeFileSync(tmp, job, "ascii")
-      const out = await agentCmd(`SEND ${tmp}`)
-      return send(res, 200, { ok: true, result: out, bytes: job.length })
-    } catch (e) {
-      const msg = String(e.message)
-      return send(res, 500, { error: msg.includes("cutter_not_found") ? "not_connected" : "send_failed", detail: msg })
-    } finally {
-      sending = false
-      fs.rm(tmp, () => {})
-    }
+    const [code, body] = await sendToCutter(job)
+    return send(res, code, body)
   }
 
-  // where the data lives and which template files fail to load
-  if (p === "/api/diagnostics" && req.method === "GET") {
-    let files = []
-    let dirError = null
-    try {
-      files = fs.readdirSync(TEMPLATES).map((f) => {
-        try {
-          JSON.parse(fs.readFileSync(path.join(TEMPLATES, f), "utf8"))
-          return [f, "ok"]
-        } catch (e) {
-          return [f, String(e.message).slice(0, 200)]
-        }
-      })
-    } catch (e) {
-      dirError = String(e.message)
+  // ----- the template library (on the server) -----
+  try {
+    if (p === "/api/library" && req.method === "GET") {
+      return send(res, 200, libraryView(await remote.request("GET", "/admin/cutter/library")))
     }
-    return send(res, 200, { data: DATA, templates: TEMPLATES, dirError, files, agent: agentPath })
-  }
 
-  if (p === "/api/templates" && req.method === "GET") {
-    const list = fs
-      .readdirSync(TEMPLATES)
-      .filter((f) => f.endsWith(".json"))
-      .map((f) => readJson(path.join(TEMPLATES, f), null))
-      .filter(Boolean)
-      .sort((a, b) => `${a.brand} ${a.model}`.localeCompare(`${b.brand} ${b.model}`))
-    return send(res, 200, list)
-  }
-
-  if (p === "/api/templates" && req.method === "POST") {
-    const t = await readBody(req)
-    if (!t.brand || !t.model || !Array.isArray(t.shapes) || !t.shapes.length) {
-      return send(res, 400, { error: "brand_model_shapes_required" })
+    if (p === "/api/catalog/rename" && req.method === "POST") {
+      const { level, id, name } = await readBody(req)
+      return send(res, 200, await remote.request("POST", "/admin/cutter/rename", { level, id, name }))
     }
-    const id = safeId(t.id) ? t.id : crypto.randomUUID()
-    // editing a template keeps its favorite mark
-    const before = readJson(path.join(TEMPLATES, `${id}.json`), null)
-    const record = {
-      favorite: typeof t.favorite === "boolean" ? t.favorite : Boolean(before && before.favorite),
-      id,
-      brand: String(t.brand).slice(0, 60),
-      model: String(t.model).slice(0, 120),
-      series: t.series ? String(t.series).slice(0, 80) : undefined,
-      device: t.device ? String(t.device).slice(0, 120) : undefined,
-      variant: t.variant ? String(t.variant).slice(0, 120) : undefined,
-      kind: ["phone", "tablet", "laptop", "watch", "other"].includes(t.kind) ? t.kind : "other",
-      notes: String(t.notes || "").slice(0, 1000),
-      params: t.params && typeof t.params === "object" ? t.params : null,
-      shapes: t.shapes,
-      updatedAt: new Date().toISOString(),
-    }
-    fs.writeFileSync(path.join(TEMPLATES, `${id}.json`), JSON.stringify(record))
-    return send(res, 200, record)
-  }
 
-  // import a library exported from another computer: same id = overwrite
-  if (p === "/api/templates/import" && req.method === "POST") {
-    const { templates } = await readBody(req)
-    if (!Array.isArray(templates)) return send(res, 400, { error: "bad_file" })
-    let count = 0
-    for (const t of templates) {
-      if (!t || !safeId(t.id) || !t.brand || !t.model || !Array.isArray(t.shapes) || !t.shapes.length) continue
-      const record = {
-        favorite: t.favorite === true,
-        id: t.id,
-        brand: String(t.brand).slice(0, 60),
-        model: String(t.model).slice(0, 120),
-        series: t.series ? String(t.series).slice(0, 80) : undefined,
-        device: t.device ? String(t.device).slice(0, 120) : undefined,
-        variant: t.variant ? String(t.variant).slice(0, 120) : undefined,
-        kind: ["phone", "tablet", "laptop", "watch", "other"].includes(t.kind) ? t.kind : "other",
-        notes: String(t.notes || "").slice(0, 1000),
-        params: t.params && typeof t.params === "object" ? t.params : null,
-        shapes: t.shapes,
-        updatedAt: t.updatedAt || new Date().toISOString(),
+    if (p === "/api/templates" && req.method === "POST") {
+      const t = await readBody(req)
+      const body = toUpload({ ...t, id: safeId(t.id) ? t.id : crypto.randomUUID() })
+      delete body.favorite
+      if (!body.brand || !body.model || !Array.isArray(body.shapes) || !body.shapes.length) {
+        return send(res, 400, { error: "brand_model_shapes_required" })
       }
-      fs.writeFileSync(path.join(TEMPLATES, `${t.id}.json`), JSON.stringify(record))
-      count++
+      return send(res, 200, await remote.request("POST", "/admin/cutter/templates", body))
     }
-    return send(res, 200, { imported: count })
-  }
 
-  // mark / unmark a favorite: favorites are listed first everywhere in the library
-  const fav = p.match(/^\/api\/templates\/([a-z0-9-]+)\/favorite$/)
-  if (fav && req.method === "POST") {
-    if (!safeId(fav[1])) return send(res, 400, { error: "bad_id" })
-    const file = path.join(TEMPLATES, `${fav[1]}.json`)
-    const t = readJson(file, null)
-    if (!t) return send(res, 404, { error: "not_found" })
-    const { favorite } = await readBody(req)
-    t.favorite = favorite === true
-    fs.writeFileSync(file, JSON.stringify(t))
-    return send(res, 200, { id: t.id, favorite: t.favorite })
-  }
+    const m = p.match(TEMPLATE_PATH)
+    if (m) {
+      const [, id, , what] = m
+      if (!what && req.method === "GET") return send(res, 200, await remote.request("GET", `/admin/cutter/templates/${id}`))
+      if (!what && req.method === "DELETE") return send(res, 200, await remote.request("DELETE", `/admin/cutter/templates/${id}`))
+      if (what === "favorite" && req.method === "POST") {
+        const { favorite } = await readBody(req)
+        return send(res, 200, await remote.request("POST", `/admin/cutter/templates/${id}/favorite`, { favorite: favorite === true }))
+      }
+      if (what === "thumb" && req.method === "GET") {
+        return send(res, 200, await remote.request("GET", `/admin/cutter/templates/${id}/thumb`, undefined, { raw: true }), "image/png")
+      }
+      if (what === "render" && req.method === "POST") {
+        const { placement, bleed } = await readBody(req)
+        const clean = cleanPlacement(placement)
+        if (!clean) return send(res, 400, { error: "bad_placement" })
+        const body = bleed !== undefined ? { placement: clean, bleed } : { placement: clean }
+        return send(res, 200, await remote.request("POST", `/admin/cutter/templates/${id}/render`, body))
+      }
+      if (what === "cut" && req.method === "POST") {
+        const { placement } = await readBody(req)
+        const clean = cleanPlacement(placement)
+        if (!clean) return send(res, 400, { error: "bad_placement" })
+        if (sending) return send(res, 409, { error: "busy" })
+        const { job } = await remote.request("POST", `/admin/cutter/templates/${id}/job`, { placement: clean, machine: machineSettings() })
+        const [code, body] = await sendToCutter(job)
+        return send(res, code, body)
+      }
+    }
 
-  const m = p.match(/^\/api\/templates\/([a-z0-9-]+)$/)
-  if (m && req.method === "DELETE") {
-    if (!safeId(m[1])) return send(res, 400, { error: "bad_id" })
-    fs.rmSync(path.join(TEMPLATES, `${m[1]}.json`), { force: true })
-    return send(res, 200, { ok: true })
+    // an older version's templates still on this computer: move them to the server
+    if (p === "/api/old-library" && req.method === "GET") {
+      return send(res, 200, { count: readOldTemplates().length })
+    }
+    if (p === "/api/old-library/upload" && req.method === "POST") {
+      if (!remote.status().canManage) return send(res, 403, { error: "no_access" })
+      return send(res, 200, await uploadOldLibrary())
+    }
+  } catch (e) {
+    return remoteError(res, e)
   }
 
   return send(res, 404, { error: "not_found" })
 }
 
+// Printing (main.js): the scheme's outline for one print, straight from the server into the page
+// that goes to the printer. Never to the window.
+const printScheme = async ({ id, placement }) => {
+  const clean = cleanPlacement(placement)
+  if (!safeId(id) || !clean || clean.mode !== "print") throw new Error("bad_print_job")
+  const { d } = await remote.request("POST", `/admin/cutter/templates/${id}/print`, { placement: clean })
+  if (typeof d !== "string" || !/^[MLZ0-9 .\-]*$/.test(d)) throw new Error("bad_print_job")
+  return d
+}
+
+let port = PORT
+const ownHost = (host) => host === `127.0.0.1:${port}` || host === `localhost:${port}`
+
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://localhost:${PORT}`)
+  const url = new URL(req.url, `http://localhost:${port}`)
   try {
-    if (url.pathname.startsWith("/api/")) return await api(req, res, url)
+    // another web page can't reach this server through a made-up domain name (DNS rebinding)
+    if (!ownHost(req.headers.host)) return send(res, 403, { error: "forbidden" })
+    if (url.pathname.startsWith("/api/")) {
+      const key = req.headers["x-app-key"]
+      if (typeof key !== "string" || key.length !== APP_KEY.length || !crypto.timingSafeEqual(Buffer.from(key), Buffer.from(APP_KEY))) {
+        return send(res, 403, { error: "forbidden" })
+      }
+      return await api(req, res, url)
+    }
     const rel = url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname).replace(/^\/+/, "")
     const file = path.normalize(path.join(PUBLIC, rel))
     if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
@@ -371,11 +551,13 @@ const server = http.createServer(async (req, res) => {
 })
 
 // resolves with the port actually used (PORT=0 picks a free one)
-module.exports = new Promise((resolve, reject) => {
+const ready = new Promise((resolve, reject) => {
   server.once("error", reject)
   server.listen(PORT, "127.0.0.1", () => {
-    const port = server.address().port
-    console.log(`Skin Cutter: http://localhost:${port}`)
+    port = server.address().port
+    console.log(`Skin Cutter: http://localhost:${port}/#k=${APP_KEY}`)
     resolve(port)
   })
 })
+
+module.exports = { ready, appKey: APP_KEY, printScheme }

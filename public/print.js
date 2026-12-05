@@ -2,8 +2,11 @@
 // Page coordinates are millimetres on the sheet as it lies in the cutter, seen from above:
 // x to the right, y towards the front. The laser mark sits near the front-right corner and is
 // the origin of the cut, so printer feed offsets do not matter.
-import { bbox, transform, mapShapes, buildJob } from "/geometry.js"
+// The schemes are templates on the b2skin server: this tab shows the server's picture of the scheme,
+// the printed page gets its outline in the desktop shell (main.js) and the cut job goes from the
+// local server straight to the cutter, so the outline never comes into this window.
 import { mountJog } from "/jog.js"
+import { api } from "/net.js"
 
 const $ = (id) => document.getElementById(id)
 const NS = "http://www.w3.org/2000/svg"
@@ -25,23 +28,13 @@ const st = {
   settings: {},
   image: null, // { url, file, natW, natH, ext, cx, cy, w, rot }
   drag: null,
+  pic: null, // the server's picture of the scheme: { key, mask, outline, image: { x, y, w, h } }
 }
 
 const say = (text, kind = "") => {
   const el = $("pr-message")
   el.textContent = text
   el.className = `message ${kind}`
-}
-
-const api = async (url, opts = {}) => {
-  const res = await fetch(url, {
-    ...opts,
-    headers: opts.body ? { "Content-Type": "application/json" } : undefined,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || "error")
-  return data
 }
 
 // ---------- sheet and scheme geometry ----------
@@ -66,15 +59,42 @@ const rollerMargin = () => Math.max(0, +(st.settings.rollerMarginMm ?? 8) || 0)
 
 const room = (s) => ({ w: s.w - markRight() - GAP - PRINTER_MARGIN, h: s.h - markFront() - GAP - rollerMargin() })
 
-// the scheme in page coordinates, right and front edges next to the mark
+// size of the scheme as turned (the template's own size comes with the library)
+const turnedSize = (t, rot) => (+rot % 180 ? { w: t.h, h: t.w } : { w: t.w, h: t.h })
+
+// where the scheme goes on the server ("print" placement): right and front edges next to the mark
+const placement = () => {
+  const m = mark()
+  return { mode: "print", rotate: +$("pr-rotate").value, mark_x: m.x, mark_y: m.y, gap: GAP }
+}
+
+// the scheme's box in page coordinates
 const schemeOnPage = () => {
   if (!st.template) return null
-  const shapes = transform(st.template.shapes, { rotate: +$("pr-rotate").value })
-  const b = bbox(shapes)
+  const b = turnedSize(st.template, $("pr-rotate").value)
   const m = mark()
-  const x0 = m.x - GAP - b.w
-  const y0 = m.y - GAP - b.h
-  return { shapes: mapShapes(shapes, ([x, y]) => [x + x0, y + y0]), box: { x0, y0, w: b.w, h: b.h } }
+  return { box: { x0: m.x - GAP - b.w, y0: m.y - GAP - b.h, w: b.w, h: b.h } }
+}
+
+// the server's picture (mask + cut line) for the current scheme, sheet, mark and bleed
+let picTimer = null
+const loadPic = () => {
+  clearTimeout(picTimer)
+  if (!st.template) return
+  const bleed = Math.max(0, +$("pr-bleed").value || 0)
+  const body = { placement: placement(), bleed }
+  const key = JSON.stringify([st.template.id, body])
+  if (st.pic && st.pic.key === key) return
+  picTimer = setTimeout(async () => {
+    try {
+      const r = await api(`/api/templates/${st.template.id}/render`, { method: "POST", body })
+      if (JSON.stringify([st.template && st.template.id, { placement: placement(), bleed: Math.max(0, +$("pr-bleed").value || 0) }]) !== key) return
+      st.pic = { key, mask: r.mask, outline: r.outline, image: r.image }
+      draw()
+    } catch (err) {
+      say(err.message === "signed_out" ? "სესია დასრულდა — შედით ხელახლა." : "სქემის სურათი ვერ ჩაიტვირთა.", "error")
+    }
+  }, 150)
 }
 
 // pick how the sheet goes in and how the scheme is turned so that it fits:
@@ -82,7 +102,7 @@ const schemeOnPage = () => {
 // then sideways (top to the left), then the other sheet direction
 const autoRotate = (keepOrient = false) => {
   if (!st.template) return
-  const b = bbox(st.template.shapes)
+  const b = st.template
   const key = $("pr-sheet").value
   const s = SHEETS[key] || SHEETS.s1218
   const preferred = keepOrient ? $("pr-orient").value : DEFAULT_ORIENT[key] || "wide"
@@ -112,9 +132,6 @@ const problems = (sc) => {
 
 // ---------- drawing ----------
 
-const pathD = (shapes) =>
-  shapes.map((s) => s.points.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(3)} ${p[1].toFixed(3)}`).join("") + (s.closed ? "Z" : "")).join("")
-
 const imageMarkup = (href) => {
   const im = st.image
   if (!im) return ""
@@ -132,22 +149,30 @@ const markMarkup = () => {
   </g>`
 }
 
-// the whole sheet as SVG in millimetres; for printing the photo href is a placeholder
+// the whole sheet as SVG in millimetres; for printing the photo href and the scheme's outline are
+// placeholders (main.js fills them in), on screen the server's pictures stand in for the outline
+const picImage = (png) => {
+  const i = st.pic.image
+  return `<image href="data:image/png;base64,${png}" x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" preserveAspectRatio="none"/>`
+}
 const sheetSvg = ({ forPrint }) => {
   const s = sheet()
   const sc = schemeOnPage()
   const bleed = Math.max(0, +$("pr-bleed").value || 0)
   const outlineLine = $("pr-outline").checked
   const href = forPrint ? "__PHOTO__" : st.image ? st.image.url : ""
+  const pic = !forPrint && st.pic ? st.pic : null
   let body = ""
-  if (sc && st.image) {
-    body += `<defs><mask id="skin" maskUnits="userSpaceOnUse" x="0" y="0" width="${s.w}" height="${s.h}">
-      <path d="${pathD(sc.shapes)}" fill="#fff" fill-rule="evenodd" stroke="#fff" stroke-width="${2 * bleed}" stroke-linejoin="round"/>
-    </mask></defs><g mask="url(#skin)">${imageMarkup(href)}</g>`
+  if (sc && st.image && (forPrint || pic)) {
+    const maskShape = forPrint
+      ? `<path d="__SCHEME__" fill="#fff" fill-rule="evenodd" stroke="#fff" stroke-width="${2 * bleed}" stroke-linejoin="round"/>`
+      : picImage(pic.mask)
+    body += `<defs><mask id="skin" maskUnits="userSpaceOnUse" x="0" y="0" width="${s.w}" height="${s.h}">${maskShape}</mask></defs><g mask="url(#skin)">${imageMarkup(href)}</g>`
   }
-  if (sc && (outlineLine || !forPrint)) {
-    body += `<path d="${pathD(sc.shapes)}" fill="none" stroke="${forPrint ? "#999" : "#ea5a35"}" stroke-width="${forPrint ? 0.1 : 0.3}"/>`
+  if (sc && forPrint && outlineLine) {
+    body += `<path d="__SCHEME__" fill="none" stroke="#999" stroke-width="0.1"/>`
   }
+  if (sc && pic) body += picImage(pic.outline)
   body += markMarkup()
   if (forPrint) {
     body += `<text x="${s.w / 2}" y="5" font-size="2.5" fill="#999" text-anchor="middle" font-family="sans-serif">↑ ეს კიდე შედის აპარატში პირველი · ლაზერის ჯვარი — ნიშნულზე (წინა მარჯვენა კუთხე)</text>`
@@ -177,8 +202,8 @@ const draw = () => {
   const prob = problems(sc)
   $("pr-info").innerHTML = info.join(" · ") + (prob.length ? ` · <b class="warn">${prob.join("; ")}</b>` : "")
   $("pr-print").disabled = !sc || !st.image || prob.length > 0
-  $("pr-pdf").disabled = !sc || !st.image || prob.length > 0
   $("pr-cut").disabled = !sc || prob.length > 0
+  loadPic()
 }
 
 // ---------- photo ----------
@@ -284,11 +309,13 @@ const fillOrient = () => {
   $("pr-orient").value = DEFAULT_ORIENT[key] || "wide"
 }
 
+const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+
 const fillTemplates = () => {
   const q = $("pr-search").value.trim().toLowerCase()
   const list = st.templates.filter((t) => `${t.brand} ${t.model}`.toLowerCase().includes(q))
   $("pr-template").innerHTML = list.length
-    ? list.map((t) => `<option value="${t.id}">${t.brand} ${t.model}</option>`).join("")
+    ? list.map((t) => `<option value="${t.id}">${escHtml(t.brand)} ${escHtml(t.model)}</option>`).join("")
     : `<option value="">— ვერაფერი მოიძებნა —</option>`
   if (!st.template || !list.some((t) => t.id === st.template.id)) chooseTemplate(list[0] ? list[0].id : "")
   else $("pr-template").value = st.template.id
@@ -296,6 +323,7 @@ const fillTemplates = () => {
 
 const chooseTemplate = (id) => {
   st.template = st.templates.find((t) => t.id === id) || null
+  st.pic = null
   autoRotate()
   if (st.image) coverScheme()
   draw()
@@ -337,12 +365,15 @@ const printJob = async () => {
   const s = sheet()
   return {
     svg: sheetSvg({ forPrint: true }),
+    // which template's outline main.js puts into the page (from the server, for this print only)
+    scheme: st.template ? { id: st.template.id, placement: placement() } : null,
     widthMm: s.w,
     heightMm: s.h,
     image: st.image ? { bytes: await st.image.file.arrayBuffer(), ext: st.image.ext } : null,
     deviceName: $("pr-printer").value || "",
     copies: +$("pr-copies").value || 1,
-    showDialog: $("pr-dialog").checked,
+    // the Windows dialog could send the sheet to "Microsoft Print to PDF": not with a template
+    showDialog: false,
   }
 }
 
@@ -376,35 +407,25 @@ $("pr-prefs").addEventListener("click", async () => {
 $("pr-print").addEventListener("click", async () => {
   if (!window.skinCutter) return say("ბეჭდვა მუშაობს მხოლოდ დესკტოპ აპში (Skin Cutter).", "error")
   const job = await printJob()
-  say(job.showDialog || !job.deviceName ? "იხსნება ბეჭდვის ფანჯარა… მასშტაბი — 100% (არა „Fit“)." : `იბეჭდება: ${job.deviceName}…`)
+  if (!job.deviceName) return say("აირჩიე პრინტერი.", "error")
+  say(`იბეჭდება: ${job.deviceName}…`)
   try {
     const r = await window.skinCutter.printSheet(job)
-    say(r.ok ? "გაიგზავნა პრინტერზე. ფურცელი ჩადე ჭრის აპარატში, ლაზერის ჯვარი — ნიშნულზე, მერე „ჭრა ნიშნულიდან“." : `ბეჭდვა არ შედგა${r.reason ? ` (${r.reason})` : ""}.`, r.ok ? "ok" : "error")
+    const why = { virtual_printer: "თარგით ფაილში ბეჭდვა (PDF / XPS) არ შეიძლება — აირჩიე ნამდვილი პრინტერი", choose_printer: "აირჩიე პრინტერი" }[r.reason] || r.reason
+    say(r.ok ? "გაიგზავნა პრინტერზე. ფურცელი ჩადე ჭრის აპარატში, ლაზერის ჯვარი — ნიშნულზე, მერე „ჭრა ნიშნულიდან“." : `ბეჭდვა არ შედგა${why ? ` (${why})` : ""}.`, r.ok ? "ok" : "error")
   } catch (err) {
     say(`ბეჭდვა ვერ მოხერხდა: ${err.message}`, "error")
-  }
-})
-
-$("pr-pdf").addEventListener("click", async () => {
-  if (!window.skinCutter) return say("PDF მუშაობს მხოლოდ დესკტოპ აპში (Skin Cutter).", "error")
-  try {
-    const r = await window.skinCutter.saveSheetPdf(await printJob())
-    if (r.ok) say(`PDF შენახულია: ${r.path}. ბეჭდვისას მასშტაბი — „Actual size“ / 100%.`, "ok")
-  } catch (err) {
-    say(`PDF ვერ შეინახა: ${err.message}`, "error")
   }
 })
 
 $("pr-cut").addEventListener("click", async () => {
   const sc = schemeOnPage()
   if (!sc) return
-  const m = mark()
-  // cutter coordinates: a = mm left of the laser cross, b = mm back from it
-  const placed = mapShapes(sc.shapes, ([x, y]) => [m.x - x, m.y - y])
   if (!confirm("ლაზერის ჯვარი ზუსტად ნიშნულზეა? დანა ჩაეშვება და დაბეჭდილ კონტურზე ამოჭრის.")) return
   try {
     say("ჭრა: იგზავნება…")
-    const r = await api("/api/cut", { method: "POST", body: { job: buildJob(placed, st.settings) } })
+    // the server makes the job for this sheet's mark; it goes from the local server to the cutter
+    const r = await api(`/api/templates/${st.template.id}/cut`, { method: "POST", body: { placement: placement() } })
     say(`ჭრა: გაიგზავნა (${r.bytes} ბაიტი).`, "ok")
   } catch (err) {
     say(`ჭრა ვერ მოხერხდა: ${err.message}`, "error")
@@ -418,10 +439,13 @@ mountJog($("jog-print"), (text, kind = "error") => say(text, kind))
 export const openPrintTab = async () => {
   try {
     st.settings = await api("/api/settings")
-    st.templates = await api("/api/templates")
+    st.templates = (await api("/api/library")).templates
   } catch {
     say("სერვერთან კავშირი ვერ მოხერხდა.", "error")
   }
+  $("pr-pdf").hidden = true
+  $("pr-dialog").checked = false
+  $("pr-dialog").disabled = true
   $("pr-mark-right").value = markRight()
   $("pr-mark-front").value = markFront()
   if (!$("pr-orient").options.length) fillOrient()

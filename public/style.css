@@ -285,3 +285,32 @@ button.big { font-size: 13.5px; }
 @media print {
   header, .panel, .floating-jog, .stage-foot { display: none !important; }
 }
+.crumbs .rename { margin-left: 8px; font-size: 13px; color: #b33c1d; text-decoration: underline; }
+.rename-row { display: flex; gap: 8px; margin: 0 2px 10px; max-width: 520px; }
+.rename-row input { flex: 1; }
+.rename-row[hidden] { display: none; }
+
+/* ---------- sign-in (templates are on the b2skin server) ---------- */
+.top-right { display: flex; align-items: center; gap: 10px; }
+.account { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.account[hidden] { display: none; }
+.small-btn { padding: 4px 10px; font-size: 12px; }
+.login {
+  position: fixed; inset: 0; z-index: 100;
+  display: grid; place-items: center;
+  background: rgba(248, 244, 242, .97);
+}
+.login[hidden] { display: none; }
+.login-card {
+  width: min(380px, 92vw); display: flex; flex-direction: column; gap: 10px;
+  padding: 26px 24px; background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.login-card .logo { width: 56px; height: 56px; object-fit: contain; align-self: center; }
+.login-card h2 { margin: 0; text-align: center; font-family: var(--font-display); }
+.login-card label { display: flex; flex-direction: column; gap: 4px; }
+.login-card [hidden] { display: none; }
+.login-server summary { cursor: pointer; }
+.login-server input { width: 100%; margin-top: 6px; }
+.old-lib { border-color: var(--brand); }
+.old-lib[hidden] { display: none; }
