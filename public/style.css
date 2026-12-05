@@ -229,6 +229,10 @@ p { margin: 6px 0; }
 .card-t.fav { border-color: #f5c84c; }
 .card-t .thumb { height: 170px; background: #fff; border-bottom: 1px solid var(--line); display: grid; place-items: center; padding: 12px; }
 .card-t .thumb svg, .tile-thumb svg { width: 100%; height: 100%; }
+/* pictures from the server: always inside their frame */
+.card-t .thumb img, .tile-thumb img { width: 100%; object-fit: contain; display: block; }
+.card-t .thumb img { height: 146px; } /* 170 minus padding */
+.tile-thumb img { height: 92px; } /* 120 minus padding */
 .card-t .thumb .shape, .tile-thumb .shape { stroke: #1d1d1d; stroke-width: 1.1; fill: #fff; }
 
 /* library levels */
