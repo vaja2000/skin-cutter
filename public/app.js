@@ -99,6 +99,10 @@ const setLoginStep = (step) => {
   $("login-step-1").hidden = step !== 1
   $("login-step-2").hidden = step !== 2
   $("login-back").hidden = step !== 2
+  // a hidden, empty "required" field would silently block the code step's submit
+  $("login-email").required = step === 1
+  $("login-password").required = step === 1
+  $("login-code").required = step === 2
   $("login-submit").textContent = step === 1 ? "შესვლა" : "დადასტურება"
   $(step === 1 ? (settings.lastEmail ? "login-password" : "login-email") : "login-code").focus()
 }
