@@ -757,7 +757,13 @@ const renderLibraryHtml = () => {
     if (!groups.has(v)) groups.set(v, [])
     groups.get(v).push(t)
   }
-  const order = level === "kind" ? Object.keys(KIND) : [...groups.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  // brands A to Z; series and models newest first by the number in the name (iPhone 17 before 16, as on the site)
+  // "S24+" counts as "S24 Plus": Ultra, then Plus, then the base model
+  const byName = (a, b) => a.split("+").join(" Plus").localeCompare(b.split("+").join(" Plus"), "en", { numeric: true, sensitivity: "base" })
+  const order =
+    level === "kind"
+      ? Object.keys(KIND)
+      : [...groups.keys()].sort(level === "brand" ? byName : (a, b) => byName(b, a))
   // a level with a single choice is skipped (e.g. only one series of a brand)
   if (groups.size === 1 && level !== "kind") {
     libNav[level] = [...groups.keys()][0]
