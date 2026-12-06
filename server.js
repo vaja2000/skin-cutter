@@ -334,7 +334,8 @@ const cleanPlacement = (p) => {
   return out
 }
 
-const TEMPLATE_PATH = /^\/api\/templates\/([a-z0-9-]{1,64})(\/(favorite|thumb|render|cut))?$/
+const ORDER_PATH = /^\/api\/orders\/(pjob_[A-Za-z0-9]{1,64})\/(print|status)$/
+const TEMPLATE_PATH =/^\/api\/templates\/([a-z0-9-]{1,64})(\/(favorite|thumb|render|cut))?$/
 
 const api = async (req, res, url) => {
   const p = url.pathname
@@ -496,6 +497,26 @@ const api = async (req, res, url) => {
         const { job } = await remote.request("POST", `/admin/cutter/templates/${id}/job`, { placement: clean, machine: machineSettings() })
         const [code, body] = await sendToCutter(job)
         return send(res, code, body)
+      }
+    }
+
+    // ----- orders: the site's production queue (one skin per sheet) -----
+    if (p === "/api/orders" && req.method === "GET") {
+      const status = url.searchParams.get("status") === "done" ? "done" : "open"
+      return send(res, 200, await remote.request("GET", `/admin/cutter/orders?status=${status}`))
+    }
+    const o = p.match(ORDER_PATH)
+    if (o) {
+      const [, id, what] = o
+      if (what === "print" && req.method === "GET") {
+        // the skin's print file (the customer's design; no outline on it)
+        const q = url.searchParams.get("preview") === "1" ? "?preview=1" : ""
+        return send(res, 200, await remote.request("GET", `/admin/cutter/orders/${id}/print${q}`, undefined, { raw: true }), "image/jpeg")
+      }
+      if (what === "status" && req.method === "POST") {
+        const { status } = await readBody(req)
+        if (!["queued", "printed", "cut", "done"].includes(status)) return send(res, 400, { error: "bad_status" })
+        return send(res, 200, await remote.request("POST", `/admin/cutter/orders/${id}/status`, { status }))
       }
     }
 

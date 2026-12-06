@@ -31,3 +31,6 @@ export const api = async (url, opts = {}) => (await request(url, opts)).json()
 
 // a picture (library thumbnail) as an object URL
 export const apiBlob = async (url) => URL.createObjectURL(await (await request(url)).blob())
+
+// a file's bytes (an order's print file)
+export const apiBytes = async (url) => (await request(url)).arrayBuffer()

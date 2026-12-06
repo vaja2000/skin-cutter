@@ -22,7 +22,9 @@
     <symbol id="i-eject" viewBox="0 0 24 24"><path d="M12 4 4 14h16Z"/><path d="M4 19h16"/></symbol>
     <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
     <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5M12 11v6M9 14l3 3 3-3"/></symbol>
-    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></symbol>
+    <symbol id="i-orders" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="M3 8l9 5 9-5M12 13v8"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-target"viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></symbol>
   </defs>
 </svg>
 
@@ -37,6 +39,7 @@
   <nav class="tabs">
     <button data-tab="cut" class="active"><svg><use href="#i-cut"/></svg>ჭრა</button>
     <button data-tab="print"><svg><use href="#i-print"/></svg>ბეჭდვა</button>
+    <button data-tab="orders"><svg><use href="#i-orders"/></svg>შეკვეთები <span id="or-count" class="tab-count" hidden></span></button>
     <button data-tab="library"><svg><use href="#i-lib"/></svg>ბიბლიოთეკა</button>
     <button data-tab="editor"><svg><use href="#i-pen"/></svg>ახალი თარგი</button>
     <button data-tab="settings"><svg><use href="#i-gear"/></svg>პარამეტრები</button>
@@ -221,6 +224,57 @@
   </section>
 
   <!-- LIBRARY -->
+  <!-- ORDERS (the site's production queue) -->
+  <section id="tab-orders" class="tab">
+    <aside class="panel">
+      <div class="panel-scroll">
+        <details class="step" open>
+          <summary><span class="num">1</span>შეკვეთა</summary>
+          <div class="grid2">
+            <button id="or-open" class="ghost on">დასამზადებელი</button>
+            <button id="or-done" class="ghost">მზადაა (ბოლო)</button>
+          </div>
+          <div id="or-list" class="or-list"></div>
+          <button id="or-refresh" class="ghost wide">განახლება</button>
+        </details>
+
+        <details class="step" open>
+          <summary><span class="num">2</span>ქაღალდი</summary>
+          <select id="or-sheet">
+            <option value="s1218">12 × 18 სმ</option>
+            <option value="a5">A5 — A4-ის ნახევარი (14.8 × 21 სმ)</option>
+            <option value="a4">A4 (21 × 29.7 სმ)</option>
+            <option value="a3">A3 (29.7 × 42 სმ)</option>
+          </select>
+          <select id="or-orient"></select>
+          <label class="inline">შემობრუნება
+            <select id="or-rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
+          </label>
+          <p class="muted small">ნიშნული — „ბეჭდვის“ ჩანართის პარამეტრებით (მარჯვენა / წინა კიდიდან).</p>
+        </details>
+
+        <details class="step">
+          <summary><span class="num">3</span>პრინტერი</summary>
+          <label>პრინტერი<select id="or-printer"></select></label>
+          <p class="tip">ფაილი 300 dpi-ია, თარგის ზომით + 2 მმ თითო მხარეს. იბეჭდება მხოლოდ თარგის ფორმა (+ 2 მმ).</p>
+        </details>
+      </div>
+      <div class="panel-actions">
+        <div class="grid2">
+          <button id="or-print" class="primary big"><svg><use href="#i-print"/></svg>ბეჭდვა</button>
+          <button id="or-cut" class="primary big alt"><svg><use href="#i-cut"/></svg>ჭრა ნიშნულიდან</button>
+        </div>
+        <button id="or-ready" class="ghost wide"><svg><use href="#i-check"/></svg>მზადაა</button>
+        <p id="or-message" class="message"></p>
+      </div>
+    </aside>
+    <div class="stage">
+      <div id="or-preview" class="pr-preview or-preview"></div>
+      <div class="stage-foot"><p id="or-info" class="muted"></p></div>
+      <div class="floating-jog"><div class="fj-title"><svg><use href="#i-target"/></svg>ლაზერი ნიშნულზე</div><div id="jog-orders"></div></div>
+    </div>
+  </section>
+
   <section id="tab-library" class="tab">
     <div class="library-page">
       <div class="lib-toolbar">

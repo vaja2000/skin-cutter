@@ -1,5 +1,6 @@
 import { importSvg, importDxf, transform, mapShapes, bbox, placeShapes, buildJob, buildTemplate, templateFoldLines, cutLength, arrangePieces } from "/geometry.js"
 import { openPrintTab, selectForPrint } from "/print.js"
+import { openOrdersTab, refreshOrdersCount } from "/orders.js"
 import { mountJog } from "/jog.js"
 import { api, apiBlob, SIGNED_OUT_EVENT } from "/net.js"
 
@@ -59,6 +60,7 @@ const showTab = (name) => {
   if (name === "library") loadLibrary()
   if (name === "editor") drawEditor()
   if (name === "print") openPrintTab()
+  if (name === "orders") openOrdersTab()
 }
 
 // ---------- status ----------
@@ -127,7 +129,12 @@ const signedIn = (s) => {
   // adding / changing templates only with "cutter.manage"
   for (const id of ["save", "ed-save"]) $(id).disabled = !s.canManage
   say($("login-message"), "")
+  // skins to make (the site's production queue): the number on the tab
+  refreshOrdersCount()
+  clearInterval(ordersTimer)
+  ordersTimer = setInterval(refreshOrdersCount, 3 * 60 * 1000)
 }
+let ordersTimer = null
 
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault()
